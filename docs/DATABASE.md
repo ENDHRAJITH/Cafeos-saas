@@ -1,0 +1,135 @@
+# Database design
+
+Two independent schemas:
+
+- **Control plane**: `supabase/control-plane/migrations`, one Supabase project.
+- **Tenant data plane**: `supabase/tenant/migrations`, applied to every shared pool and every
+  dedicated database.
+
+Conventions used everywhere:
+
+- Every tenant table has `tenant_id uuid not null`, and child tables reference parents with
+  composite FKs `(tenant_id, parent_id)`. The database itself rejects a row that points at
+  another tenant's data.
+- Money is `bigint` minor units (paise). Rates are integer basis points (`500` = 5%).
+- `created_at`/`updated_at` are maintained by triggers (`app.touch_updated_at`).
+- Ledgers are append-only (`app.prevent_mutation`): `audit_logs`, `order_status_history`,
+  `stock_movements`, `loyalty_transactions`, `customer_consents`, `platform_audit_logs`.
+- Soft state lives in enums with CHECKs; transitions are enforced in triggers.
+
+## Tenant schema (73 tables)
+
+```mermaid
+erDiagram
+  tenants ||--|| business_profile : has
+  tenants ||--o{ branches : has
+  branches ||--o{ restaurant_tables : has
+  restaurant_tables ||--o| qr_codes : "active QR"
+  roles ||--o{ role_permissions : grants
+  permissions ||--o{ role_permissions : ""
+  profiles ||--o| staff_profiles : "member of tenant"
+  roles ||--o{ staff_profiles : assigned
+  categories ||--o{ products : contains
+  products ||--o{ product_variants : has
+  products ||--o{ product_addons : ""
+  addon_groups ||--o{ addons : has
+  products ||--o{ recipes : "versioned"
+  recipes ||--o{ recipe_ingredients : uses
+  ingredients ||--o{ recipe_ingredients : ""
+  ingredients ||--|| ingredient_stock : "per branch"
+  ingredients ||--o{ stock_movements : ledger
+  customers ||--o{ orders : places
+  branches ||--o{ orders : ""
+  orders ||--o{ order_items : contains
+  order_items ||--o{ order_item_addons : ""
+  orders ||--o{ order_status_history : ledger
+  orders ||--o| kitchen_tickets : "price-free mirror"
+  orders ||--o{ payments : paid_by
+  payments ||--o{ refunds : ""
+  customers ||--o| loyalty_accounts : has
+  loyalty_accounts ||--o{ loyalty_transactions : ledger
+  customers ||--o{ customer_consents : ledger
+  suppliers ||--o{ purchase_orders : ""
+  purchase_orders ||--o{ goods_receipts : ""
+  orders ||--o{ outbox_events : "side effects"
+```
+
+| Migration | Tables / objects |
+|---|---|
+| `…0100_foundation` | tenants (mirror of control-plane status/features), profiles, permissions, roles, role_permissions, business_profile, branches, branch_settings, business_hours, tax_settings, staff_profiles, staff_shifts, staff_sessions, audit_logs; authz helpers |
+| `…0200_menu_tables` | kitchen_stations, categories, products, product_branch_overrides, product_variants, addon_groups, addons, product_addons, product_availability, restaurant_tables, qr_codes, table_sessions |
+| `…0300_customers_loyalty` | customers, customer_addresses, customer_consents (+ `customer_consent_state` view), customer_notes, reservations, loyalty_settings, membership_tiers, loyalty_accounts, loyalty_transactions, coupons, customer_feedback |
+| `…0400_orders_payments` | order_counters, orders, order_items, order_item_addons, order_status_history, coupon_redemptions, kitchen_tickets, payments, payment_webhooks, refunds, payment_reconciliation; `transition_order` RPC |
+| `…0500_inventory_purchasing` | units, ingredients, ingredient_stock, stock_batches, stock_movements, stock_adjustments(+items), recipes, recipe_ingredients, suppliers, purchase_orders(+items), goods_receipts(+items), purchase_invoices, purchase_payments; views recipe_costs, ingredient_cost_history, supplier_balances |
+| `…0600_finance_notifications` | expense_categories, expenses, expense_attachments, whatsapp_templates, notification_preferences, notification_logs, notification_webhooks, outbox_events; `claim_outbox_events` |
+| `…0700_rls` | All RLS policies and grants; Realtime publication |
+| `…0800_seed_bootstrap_storage` | 41 permissions, system units, default role matrix, `bootstrap_tenant`, `attach_tenant_owner`, `find_auth_user_id`, `sync_tenant_state`; storage buckets/policies |
+| `…0900_audit_triggers` | Row-change audit on sensitive tables (secrets such as `pos_pin_hash` stripped) |
+
+### Authorization functions (SECURITY DEFINER, `app` schema)
+
+| Function | Meaning |
+|---|---|
+| `app.is_tenant_member(tenant)` | Active staff profile for `auth.uid()` |
+| `app.has_permission(tenant, key)` | Via the member's role (owners have all); false when the tenant is suspended or closed |
+| `app.has_branch_access(tenant, branch)` | Branch in the member's `branch_ids` (NULL = all branches) |
+| `app.can_write(tenant)` | Tenant status is `active` (not suspended / read_only / closed) |
+| `app.is_owner(tenant)` | Member's role has `is_owner` |
+
+Policies combine them, for example `using (app.has_permission(tenant_id,'menu.view'))` and
+`with check (app.can_write(tenant_id) and app.has_permission(tenant_id,'menu.manage'))`.
+`anon` has no table access at all; the public QR menu will be served through server code.
+
+### Business rules enforced in the database
+
+- **Orders**
+  - The status state machine (`app.order_transition_allowed`) mirrors `src/domain/orders/state-machine.ts`.
+    A unit test parses the SQL and asserts both are identical.
+  - Amounts are locked after `pending_payment`.
+  - A CHECK requires `total = subtotal − discount + tax(if exclusive) + service + delivery + round_off`.
+  - `idempotency_key` is unique per tenant.
+  - Cancelling requires a reason.
+- **Payments**: `captured` requires `verified_at`. Webhook events are unique per provider.
+  Refunds are capped at the captured amount.
+- **Inventory**
+  - Unit conversion is handled by `app.convert_qty`.
+  - Stock deduction happens at the configured stage, idempotently per order and ingredient.
+  - Reversal runs on cancel/refund.
+  - Stock cannot go negative unless `allow_negative_stock` is set.
+- **Loyalty**: the balance can never go below 0, and each source event awards at most once
+  (`source_key`).
+- **Staff**: nobody can grant the owner role or edit their own role. Only owners edit
+  role permissions.
+- **Purchasing**: approving a purchase order requires `purchases.approve`.
+
+## Control-plane schema
+
+| Table | Purpose |
+|---|---|
+| platform_users | SaaS staff: `super_admin`, `support`, `billing`, `operations` |
+| subscription_plans | Plans, editable in the console; prices start at 0 and are never hardcoded |
+| data_planes | Shared pools and dedicated projects (URL, status, capacity) |
+| tenants | Business, owner, slug (validated + reserved list), lifecycle status, reasons |
+| tenant_domains | Subdomain / custom domains, verification state |
+| tenant_infrastructure | Model, data plane, provider project refs |
+| tenant_deployments | Vercel project/deployment for Enterprise |
+| tenant_subscriptions | One live subscription per tenant |
+| platform_invoices, usage_snapshots | Billing (Phase 9) |
+| tenant_integrations | Integration metadata; secrets live in `private.secrets` |
+| private.secrets | AES-256-GCM ciphertexts, unique per (owner_type, owner_id, name), service role only |
+| provisioning_jobs, provisioning_job_events | Durable job engine + timeline |
+| support_access_grants | Time-boxed (≤ 24 h), reasoned support access |
+| platform_audit_logs | Append-only platform audit |
+| private.rate_limits | Fixed-window counters behind `cp_rate_limit_hit` |
+
+## Running the SQL tests
+
+The suites run against plain Postgres 15+ with a small Supabase stub (`tests/sql/supabase-stub.sql`):
+
+```bash
+PG_TEST_URL=postgresql://postgres@localhost:5432/postgres npm run test:sql
+```
+
+They recreate the `cafeos_tenant_test` and `cafeos_control_test` databases, apply all
+migrations, and assert behaviour as real roles (`authenticated`, `anon`, `service_role`)
+with JWT claims.

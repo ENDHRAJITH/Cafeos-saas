@@ -6,10 +6,11 @@ import { isTenantOperational, resolveTenantBySlug } from "@/lib/tenancy/resolve"
 const TYPES: EmailOtpType[] = ["invite", "recovery", "signup", "magiclink", "email_change", "email"];
 
 /**
- * Email link landing (invite / password recovery). Configure the data-plane
- * project's email templates to link to:
- *   {{ .SiteURL }}/t/<slug>/auth/confirm?token_hash={{ .TokenHash }}&type=invite
- * (see docs/DEPLOYMENT.md). Verifies the one-time token server-side, sets the
+ * Email link landing (invite / password recovery). The app always sends
+ * redirectTo = <APP_URL>/t/<slug>, so one template per data-plane project works
+ * for every tenant on it:
+ *   {{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite
+ * (type=recovery for the reset template; see docs/DEPLOYMENT.md). Verifies the one-time token server-side, sets the
  * session cookie, then sends the user to choose a password.
  */
 export async function GET(req: NextRequest, ctx: RouteContext<"/t/[tenant]/auth/confirm">) {

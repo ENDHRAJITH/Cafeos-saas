@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CafeOS
 
-## Getting Started
+Multi-tenant cafe and restaurant management SaaS: QR ordering, POS, kitchen display,
+payments, WhatsApp, CRM, loyalty, inventory and reports. Built with Next.js 16,
+Supabase and Vercel.
 
-First, run the development server:
+**Status:** Phase 1 (foundation) is complete. Ordering, POS and payments come in later
+phases; see [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what is done and what is not.
+
+## Infrastructure tiers
+
+| Plan | App | Database |
+|---|---|---|
+| Starter | Shared deployment | Shared pool, isolated by `tenant_id` + RLS |
+| Professional | Shared deployment | Dedicated Supabase project |
+| Enterprise | Dedicated Vercel project | Dedicated Supabase project |
+
+## Quick start
+
+```bash
+npm install
+```
+
+```bash
+cp .env.example .env.local
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set up the control plane and a shared data plane first: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it runs |
+|---|---|
+| `npm test` | Unit tests (domain logic, provisioning engine, crypto) |
+| `PG_TEST_URL=… npm run test:sql` | Postgres suites for RLS, triggers, ledgers and isolation |
+| `npm run typecheck`, `npm run lint`, `npm run build` | Type-check, lint and production build |
 
-## Learn More
+## Docs
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [Architecture](docs/ARCHITECTURE.md)
+- [Database](docs/DATABASE.md)
+- [Security](docs/SECURITY.md)
+- [Environment](docs/ENVIRONMENT.md)
+- [Deployment & operations](docs/DEPLOYMENT.md)
+- [API](docs/API.md)
+- [Roadmap](docs/ROADMAP.md)

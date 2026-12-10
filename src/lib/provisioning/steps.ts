@@ -151,7 +151,8 @@ export function buildStepHandlers(d: StepDeps): Partial<Record<StepName, StepHan
       if (!userId) {
         // Supabase emails the owner a link to set their password.
         const { data, error } = await dp.auth.admin.inviteUserByEmail(d.tenant.owner_email, {
-          redirectTo: `${d.appUrl}/t/${d.tenant.slug}/login`,
+          // The email template appends /auth/confirm to this (docs/DEPLOYMENT.md).
+          redirectTo: `${d.appUrl}/t/${d.tenant.slug}`,
           data: { full_name: d.tenant.owner_name },
         });
         if (error) throw new RetryableError(`invite owner: ${error.message}`);

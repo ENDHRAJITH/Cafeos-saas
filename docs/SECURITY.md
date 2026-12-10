@@ -1,0 +1,77 @@
+# Security model
+
+## Principles
+
+1. **Three independent checks.** The proxy (UX only), the server Data Access Layer
+   (`requirePlatformUser` / `requireStaff` / `assertStaff`) and Postgres RLS each authorize
+   on their own. A bug in one layer does not expose data.
+2. **The browser is untrusted.** Prices, discounts, tax, table identity and payment amounts
+   are computed or verified on the server. Order totals are checked by a DB constraint.
+3. **A redirect is not a payment.** Orders reach `confirmed` only through server-side payment
+   verification (signature + provider fetch) or an authorized cashier action, never through
+   the public `transition_order` RPC.
+4. **Least privilege for keys.**
+
+| Key | Where it lives | Who uses it |
+|---|---|---|
+| Control-plane service role | Shared deployment env only | Provisioning, registration, platform admin after role check |
+| Data-plane service keys | `private.secrets` (AES-256-GCM) | Decrypted server-side per request; never sent to the browser |
+| Enterprise deployment | Its own data-plane keys only | Holds **no** control-plane keys |
+| Provider tokens (Supabase Mgmt, Vercel) | Shared deployment env | Provisioning worker only |
+| Razorpay / WhatsApp tenant secrets (future) | `private.secrets`, owner = tenant | Server routes for that tenant |
+
+No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the server, and
+`server-only` imports make accidental client bundling a build error.
+
+## Tenant isolation
+
+- `tenant_id` + RLS on every tenant table. Composite FKs block cross-tenant references.
+- `anon` has no grants on any tenant table.
+- Staff membership is checked at sign-in **and** on every request (`loadStaffContext`).
+  Sharing a pool's Supabase Auth user between two tenants grants nothing without an active
+  `staff_profiles` row in each.
+- A tenant host serves only its own `/t/<slug>` (the proxy returns 404 for other slugs).
+- Suspended / closed tenants:
+  - `app.has_permission` returns false, so the tenant can read nothing.
+  - `app.can_write` blocks writes for `read_only`.
+  - The app shows an "unavailable" page.
+
+## Platform staff and tenant data
+
+Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have
+logins to tenant data planes. `support_access_grants` (reason, ≤ 24 h, audited) is the
+designed path for support access; the UI that uses it is not built yet (see ROADMAP).
+
+## Secrets
+
+- AES-256-GCM with a random 96-bit IV. The AAD is `owner_type:owner_id:name`, so a ciphertext
+  copied onto another row fails authentication.
+- `private.secrets` is reachable only through `cp_put_secret` / `cp_get_secret`, which are
+  granted to `service_role` only. A SQL test proves a super-admin JWT cannot read them.
+- The key version is stored with each secret (`SECRETS_KEY_VERSION`). Rotation is a
+  re-encrypt job, which is not automated yet.
+
+## Abuse controls
+
+- Registration and login are rate-limited per IP and per email through DB-backed counters
+  (`cp_rate_limit_hit`), which **fail closed** if the DB is unreachable.
+- Registration has a honeypot field.
+- The cron endpoint requires `Authorization: Bearer $CRON_SECRET`, compared in constant time.
+- Security headers are set in the proxy: `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy`, `Permissions-Policy` and HSTS in production.
+
+## Auditing
+
+- Platform actions write to `platform_audit_logs`: actor, action, target, IP, user agent,
+  before and after values.
+- Tenant changes to sensitive tables (roles, permissions, staff, settings, prices, payments,
+  refunds, stock adjustments) are captured by DB triggers. They cannot be skipped by app
+  code, and secret columns are stripped.
+- Both audit tables are append-only (UPDATE/DELETE raise).
+
+## Known gaps (tracked in ROADMAP.md)
+
+- MFA enrolment for platform users (`mfa_required` exists; enforcement is not built).
+- No Content-Security-Policy yet, because nonces are needed once payment scripts are added.
+- Support-access UI and session impersonation are not built.
+- Secret key rotation is a manual procedure.

@@ -58,7 +58,7 @@ export async function requestPasswordReset(slug: string, _prev: FormState, fd: F
   if (!tenant) return done;
   if (!(await rateLimit(`reset:${tenant.id}:${email.data}`, 3, 3600))) return done;
   const db = await dataPlaneSession(tenant.dataPlane);
-  await db.auth.resetPasswordForEmail(email.data, { redirectTo: `${env().APP_URL}/t/${slug}/set-password` });
+  await db.auth.resetPasswordForEmail(email.data, { redirectTo: `${env().APP_URL}/t/${slug}` });
   return done; // identical response whether or not the account exists
 }
 
