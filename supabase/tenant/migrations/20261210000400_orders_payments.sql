@@ -40,6 +40,7 @@ create table public.orders (
   subtotal_minor         bigint not null check (subtotal_minor >= 0),
   discount_minor         bigint not null default 0 check (discount_minor >= 0),
   tax_minor              bigint not null default 0 check (tax_minor >= 0),
+  tax_inclusive          boolean not null default false,  -- true: item prices already contain tax_minor
   service_charge_minor   bigint not null default 0 check (service_charge_minor >= 0),
   delivery_charge_minor  bigint not null default 0 check (delivery_charge_minor >= 0),
   round_off_minor        bigint not null default 0 check (round_off_minor between -99 and 99),
@@ -64,7 +65,8 @@ create table public.orders (
   inventory_reversed_at  timestamptz,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
-  check (total_minor = subtotal_minor - discount_minor + tax_minor + service_charge_minor + delivery_charge_minor + round_off_minor),
+  check (total_minor = subtotal_minor - discount_minor + (case when tax_inclusive then 0 else tax_minor end)
+                       + service_charge_minor + delivery_charge_minor + round_off_minor),
   check (discount_minor <= subtotal_minor),
   check (order_type <> 'dine_in' or table_id is not null or source = 'pos'),
   unique (tenant_id, idempotency_key),
@@ -221,7 +223,8 @@ begin
   -- Money cannot change once the order left pending_payment.
   if old.status <> 'pending_payment' and (
        new.subtotal_minor <> old.subtotal_minor or new.discount_minor <> old.discount_minor
-    or new.tax_minor <> old.tax_minor or new.total_minor <> old.total_minor) then
+    or new.tax_minor <> old.tax_minor or new.total_minor <> old.total_minor
+    or new.tax_inclusive <> old.tax_inclusive) then
     raise exception 'order amounts are locked after confirmation' using errcode = 'check_violation';
   end if;
 

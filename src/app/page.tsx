@@ -1,69 +1,125 @@
-import Image from "next/image";
+import { Suspense } from "react";
+import Link from "next/link";
+import { BarChart3, Boxes, ChefHat, Check, MessageCircle, QrCode, ShieldCheck, Users } from "lucide-react";
+import { Logo } from "@/components/brand";
+import { buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { FEATURES, INFRASTRUCTURE_LABEL, isFeatureKey } from "@/domain/plans/features";
+import { formatMoney } from "@/domain/money";
+import { getPublicPlans } from "@/lib/plans";
+import { cn } from "@/lib/utils";
+
+const PILLARS = [
+  { icon: QrCode, title: "QR ordering", body: "Table, takeaway and counter QR codes open your branded menu. Prices are always verified on the server." },
+  { icon: ChefHat, title: "Kitchen display", body: "Paid orders land on the kitchen screen in real time, with timers and station filters." },
+  { icon: MessageCircle, title: "WhatsApp updates", body: "Order-ready alerts through your own WhatsApp Business number, with consent records." },
+  { icon: Boxes, title: "Inventory & recipes", body: "Recipes deduct stock automatically. Food cost, wastage and suppliers in one place." },
+  { icon: Users, title: "CRM & loyalty", body: "Customer history, segments, points and coupons that you configure." },
+  { icon: BarChart3, title: "Reports", body: "Sales, products, peak hours and staff performance from your real data." },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex min-h-screen flex-col bg-white">
+      <header className="border-b border-ink-100">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+          <Logo />
+          <nav className="flex items-center gap-2">
+            <Link href="/platform/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>Platform sign in</Link>
+            <Link href="/register" className={buttonVariants({ size: "sm" })}>Register your cafe</Link>
+          </nav>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+      </header>
+
+      <main className="flex-1">
+        <section className="bg-gradient-to-b from-cream-100 to-white">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 lg:grid-cols-[1.2fr_1fr] lg:items-center">
+            <div className="space-y-6">
+              <p className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-200">
+                <ShieldCheck className="size-3.5" aria-hidden /> Your data stays yours: isolated per business
+              </p>
+              <h1 className="text-4xl font-semibold leading-tight tracking-tight text-ink-900 sm:text-5xl">
+                The operating system for your cafe.
+              </h1>
+              <p className="max-w-xl text-lg text-ink-500">
+                QR ordering, POS billing, kitchen display, inventory, CRM and payments — one platform, built for independent cafes and restaurants.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Link href="/register" className={buttonVariants({ size: "lg" })}>Get started</Link>
+                <a href="#plans" className={buttonVariants({ variant: "secondary", size: "lg" })}>See plans</a>
+              </div>
+            </div>
+            <Card className="grid gap-3 p-6">
+              <p className="text-sm font-medium text-ink-500">How an order flows</p>
+              {["Customer scans the table QR", "Pays by UPI, card or at the counter", "Payment verified on our server", "Kitchen accepts and prepares", "Customer notified when ready"].map((s, i) => (
+                <div key={s} className="flex items-center gap-3 text-sm">
+                  <span className="grid size-6 place-items-center rounded-full bg-brand-700 text-xs font-semibold text-white">{i + 1}</span>
+                  {s}
+                </div>
+              ))}
+            </Card>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 py-16">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {PILLARS.map(({ icon: Icon, title, body }) => (
+              <div key={title} className="space-y-2">
+                <div className="grid size-10 place-items-center rounded-lg bg-brand-50 text-brand-700"><Icon className="size-5" aria-hidden /></div>
+                <h2 className="font-semibold">{title}</h2>
+                <p className="text-sm text-ink-500">{body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="plans" className="border-t border-ink-100 bg-ink-50">
+          <div className="mx-auto max-w-6xl space-y-8 px-4 py-16">
+            <div className="space-y-2 text-center">
+              <h2 className="text-3xl font-semibold tracking-tight">Plans</h2>
+              <p className="text-ink-500">Start small; move to a dedicated database or deployment as you grow.</p>
+            </div>
+            <Suspense fallback={<div className="grid gap-6 md:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-96" />)}</div>}>
+              <Plans />
+            </Suspense>
+          </div>
+        </section>
       </main>
+
+      <footer className="border-t border-ink-100 py-8 text-center text-sm text-ink-500">© CafeOS</footer>
+    </div>
+  );
+}
+
+async function Plans() {
+  const plans = await getPublicPlans().catch(() => null);
+  if (!plans) return <p className="text-center text-sm text-ink-500">Plans will be published soon.</p>;
+  return (
+    <div className="grid gap-6 md:grid-cols-3">
+      {plans.map((p, i) => (
+        <Card key={p.id} className={cn("flex flex-col p-6", i === 1 && "ring-2 ring-brand-600")}>
+          <div className="space-y-1">
+            <h3 className="text-lg font-semibold">{p.name}</h3>
+            <p className="text-sm text-ink-500">{p.description}</p>
+          </div>
+          <div className="mt-4">
+            {p.price_monthly_minor !== null && p.price_monthly_minor > 0 ? (
+              <p><span className="text-3xl font-semibold">{formatMoney(p.price_monthly_minor, p.currency)}</span> <span className="text-sm text-ink-500">/ month</span></p>
+            ) : (
+              <p className="text-lg font-medium text-ink-700">Contact us for pricing</p>
+            )}
+            {p.trial_days > 0 && <p className="text-xs text-brand-700">{p.trial_days}-day free trial</p>}
+          </div>
+          <p className="mt-3 text-xs text-ink-500">{INFRASTRUCTURE_LABEL[p.infrastructure_model]}</p>
+          <ul className="mt-4 flex-1 space-y-2 text-sm">
+            {p.features.filter(isFeatureKey).map((f) => (
+              <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-brand-600" aria-hidden />{FEATURES[f]}</li>
+            ))}
+          </ul>
+          <Link href={`/register?plan=${p.code}`} className={cn(buttonVariants({ variant: i === 1 ? "primary" : "outline" }), "mt-6")}>Choose {p.name}</Link>
+        </Card>
+      ))}
     </div>
   );
 }

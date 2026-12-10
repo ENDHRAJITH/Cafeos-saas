@@ -1,0 +1,31 @@
+"use client";
+import { useState, useTransition } from "react";
+import { Loader2 } from "lucide-react";
+import { Button, type ButtonProps } from "@/components/ui/button";
+import type { FormState } from "@/lib/validation/tenant";
+
+/** Calls a bound server action, shows pending + result inline. */
+export function ActionButton({
+  action, confirm, children, ...props
+}: Omit<ButtonProps, "onClick" | "action"> & { action: () => Promise<FormState>; confirm?: string }) {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<FormState | null>(null);
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <Button
+        {...props}
+        disabled={pending || props.disabled}
+        onClick={() => {
+          if (confirm && !window.confirm(confirm)) return;
+          start(async () => setResult(await action()));
+        }}
+      >
+        {pending && <Loader2 className="animate-spin" aria-hidden />}
+        {children}
+      </Button>
+      {result?.message && (
+        <span role="status" className={result.ok ? "text-xs text-brand-700" : "text-xs text-danger-600"}>{result.message}</span>
+      )}
+    </span>
+  );
+}

@@ -1,26 +1,59 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * CafeOS design tokens.
+ * Deep green (brand), warm cream (surfaces), fresh green (accent), charcoal (text).
+ * All foreground/background pairs meet WCAG AA contrast.
+ */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-brand-50: #eef7f1;
+  --color-brand-100: #d5ecdd;
+  --color-brand-200: #a9d8bb;
+  --color-brand-500: #2f855a;
+  --color-brand-600: #1f6b45;
+  --color-brand-700: #175636;   /* primary */
+  --color-brand-800: #11422a;
+  --color-brand-900: #0b2e1d;
+
+  --color-cream-50: #fdfbf6;
+  --color-cream-100: #f8f3e7;   /* secondary surface */
+  --color-cream-200: #efe5cf;
+
+  --color-fresh-400: #4ade80;
+  --color-fresh-500: #22c55e;   /* accent */
+
+  --color-ink-900: #1c2420;     /* charcoal text */
+  --color-ink-700: #3b4540;
+  --color-ink-500: #66716b;
+  --color-ink-300: #b8c0bb;
+  --color-ink-100: #e7ebe8;
+  --color-ink-50: #f4f6f5;
+
+  --color-danger-50: #fdf0ef;
+  --color-danger-600: #c0362c;
+  --color-danger-700: #9b2a22;
+  --color-warning-50: #fdf6e7;
+  --color-warning-600: #b7791f;
+  --color-warning-800: #7a4f12;
+  --color-info-50: #eef4fb;
+  --color-info-700: #24548a;
+
+  --radius-card: 0.875rem;
+  --shadow-card: 0 1px 2px rgb(16 24 20 / 0.04), 0 1px 3px rgb(16 24 20 / 0.06);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    color-scheme: light;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    @apply bg-ink-50 text-ink-900 antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
 }

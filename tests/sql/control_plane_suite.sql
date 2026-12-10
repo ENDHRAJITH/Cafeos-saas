@@ -50,7 +50,9 @@ do $$ begin
   perform tst.eq((select count(*) from public.claim_provisioning_job('worker-2', 60)), 0, 'a leased job is not handed to a second worker');
   update public.provisioning_jobs set locked_until = now() - interval '1 second';
   perform tst.eq((select count(*) from public.claim_provisioning_job('worker-2', 60)), 1, 'expired lease (crashed worker) is reclaimable');
-  perform tst.eq((select attempts from public.provisioning_jobs limit 1), 2, 'attempts are counted for backoff');
+  perform tst.eq((select attempts from public.provisioning_jobs limit 1), 0, 'leasing does not consume the failure budget');
+  perform tst.eq((select count(*) from public.provisioning_jobs where status = 'in_progress' and locked_by = 'worker-2'), 1,
+                 'claimed job moves to in_progress and records the worker');
 end $$;
 
 -- Subscriptions
@@ -112,6 +114,22 @@ begin
 end $$;
 select tst.expect_error($$select * from public.claim_provisioning_job('evil', 60)$$, '42501',
   'platform users cannot call worker-only functions directly');
+rollback;
+
+-- Service RPCs
+do $$ begin
+  perform tst.eq((select count(*) filter (where public.cp_rate_limit_hit('register:1.2.3.4', 3600, 3)) from generate_series(1, 5)), 3,
+                 'rate limiter allows exactly the configured number of hits per window');
+  perform public.cp_put_secret('platform', null, 'x', 'v1');
+  perform public.cp_put_secret('platform', null, 'x', 'v2');
+  perform tst.eq((select count(*) from private.secrets where name = 'x'), 1, 'secret upsert replaces (no duplicates)');
+  perform tst.eq((select count(*) from private.secrets where name = 'x' and ciphertext = 'v2' and rotated_at is not null), 1,
+                 'secret rotation recorded');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($$select public.cp_get_secret(gen_random_uuid())$$, '42501', 'even super admins cannot read secrets via the API');
 rollback;
 
 \echo 'control plane suite: OK'

@@ -31,7 +31,7 @@ create table public.platform_users (
   full_name   text,
   role        public.platform_role not null,
   is_active   boolean not null default true,
-  mfa_required boolean not null default true,
+  mfa_required boolean not null default false,  -- enforcement lands with MFA enrolment UI (see docs/ROADMAP.md)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -299,7 +299,7 @@ create table private.secrets (
   key_version   integer not null default 1,
   created_at    timestamptz not null default now(),
   rotated_at    timestamptz,
-  unique (owner_type, owner_id, name)
+  unique nulls not distinct (owner_type, owner_id, name)
 );
 revoke all on schema private from public, anon, authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;
@@ -360,14 +360,15 @@ create table public.provisioning_job_events (
 create index provisioning_job_events_job on public.provisioning_job_events (job_id, id);
 
 -- Lease one due job. SKIP LOCKED makes concurrent workers safe; an expired
--- lease (crashed worker) makes the job claimable again.
+-- lease (crashed worker) makes the job claimable again. `attempts` counts
+-- failures only (the engine increments it), so polling a slow provider does
+-- not exhaust the retry budget.
 create or replace function public.claim_provisioning_job(p_worker text, p_lease_seconds integer default 120)
 returns setof public.provisioning_jobs
 language sql security definer set search_path = public, pg_temp as $$
   update public.provisioning_jobs j
      set locked_by = p_worker,
          locked_until = now() + make_interval(secs => p_lease_seconds),
-         attempts = attempts + 1,
          status = case when status = 'pending' then 'in_progress'::public.provisioning_status else status end
    where j.id = (
      select id from public.provisioning_jobs

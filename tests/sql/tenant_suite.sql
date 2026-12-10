@@ -365,4 +365,20 @@ do $$ begin
   perform tst.eq((select count(*) from public.claim_outbox_events(100, 30)), 0, 'leased events are not handed out twice');
 end $$;
 
+\echo '-- audit trail'
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{}', '{}');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+update public.products set base_price_minor = 16000 where id = 'd000000a-0000-0000-0000-000000000001';
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.audit_logs
+                  where entity_type = 'products' and action = 'products.update'
+                    and actor_id = 'a0000000-0000-0000-0000-000000000004'
+                    and (before_data->>'base_price_minor')::int = 15000
+                    and (after_data->>'base_price_minor')::int = 16000), 1,
+                 'price change audited with actor, before and after');
+end $$;
+
 \echo 'tenant suite: OK'
