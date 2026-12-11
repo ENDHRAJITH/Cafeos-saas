@@ -36,6 +36,20 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
   - `app.can_write` blocks writes for `read_only`.
   - The app shows an "unavailable" page.
 
+## Staff management (Phase 2)
+
+- Privilege escalation is blocked in RLS, not just in the UI: a manager cannot create or edit a
+  staff member with more permissions or more branches than they have, and nobody edits their own row.
+- POS PINs are hashed with scrypt (N=16384) and a random salt. Weak PINs (repeated or sequential digits)
+  are rejected. The hash column cannot be selected by any tenant user.
+- Invites check the role, branch set and plan limit (`check_staff_assignment`) **before** creating an
+  auth user, and remove the auth user again if the profile insert fails. The response is the same
+  whether or not the email already had a login.
+- QR tokens are 128 random bits. The QR landing page reveals only the business, branch and table name
+  for active codes; the SVG endpoint is staff-only.
+- Menu images are checked by magic bytes (JPEG/PNG/WebP), not by the declared MIME type, and stored
+  under the tenant's own folder, where storage RLS applies.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

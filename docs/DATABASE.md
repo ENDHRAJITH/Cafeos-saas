@@ -75,6 +75,9 @@ erDiagram
 | `app.has_branch_access(tenant, branch)` | Branch in the member's `branch_ids` (NULL = all branches) |
 | `app.can_write(tenant)` | Tenant status is `active` (not suspended / read_only / closed) |
 | `app.is_owner(tenant)` | Member's role has `is_owner` |
+| `app.can_assign_role(tenant, role)` | Owner, or the role's permissions are a subset of the caller's own (never the owner role) |
+| `app.can_assign_branches(tenant, branches)` | Caller has all branches, or the requested set is within their own (NULL = all only for all-branch callers) |
+| `app.tenant_limit(tenant, key)` | Plan limit mirrored on the data-plane `tenants` row (NULL = unlimited) |
 
 Policies combine them, for example `using (app.has_permission(tenant_id,'menu.view'))` and
 `with check (app.can_write(tenant_id) and app.has_permission(tenant_id,'menu.manage'))`.
@@ -99,7 +102,14 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
 - **Loyalty**: the balance can never go below 0, and each source event awards at most once
   (`source_key`).
 - **Staff**: nobody can grant the owner role or edit their own role. Only owners edit
-  role permissions.
+  role permissions. A non-owner can only assign roles and branches within their own
+  (`app.can_assign_role`, `app.can_assign_branches`). `pos_pin_hash` has no column grant to
+  `authenticated` and is only written through `set_staff_pos_pin` / `set_own_pos_pin`; it must look like
+  an scrypt hash. `email` is filled from `auth.users` and is not writable.
+- **Plan limits**: `app.enforce_plan_limit` triggers on branches, products, tables and staff raise
+  `PL001` when an insert or re-activation would exceed the plan (serialized with an advisory lock).
+  Service-role writes (provisioning) are exempt.
+- **QR codes**: `rotate_table_qr` deactivates the old code and links it to the new one in one statement.
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema

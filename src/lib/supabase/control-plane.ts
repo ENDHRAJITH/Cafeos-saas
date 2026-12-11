@@ -2,6 +2,7 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { controlPlaneEnv } from "@/lib/env";
 
 /**
@@ -15,6 +16,9 @@ import { controlPlaneEnv } from "@/lib/env";
 export async function controlPlaneSession(): Promise<SupabaseClient> {
   // cookies() first: it marks the render as dynamic before env is read.
   const cookieStore = await cookies();
+  // Auth clients read the clock (token expiry): only ever run them for a real request,
+  // never during a prerender or runtime prefetch.
+  await connection();
   const e = controlPlaneEnv();
   return createServerClient(e.url, e.anonKey, {
     cookies: {

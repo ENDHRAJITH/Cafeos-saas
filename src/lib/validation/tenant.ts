@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { SLUG_PATTERN } from "@/domain/tenancy/host";
 
+/** Trims and lowercases BEFORE validating, so pasted addresses with spaces are accepted. */
+export const emailField = (message = "Enter a valid email") => z.string().trim().toLowerCase().pipe(z.email(message));
+
 const phone = z.string().trim().regex(/^\+[1-9][0-9]{6,14}$/, "Use international format, e.g. +919876543210");
 
 export const registrationSchema = z.object({
@@ -9,7 +12,7 @@ export const registrationSchema = z.object({
   businessType: z.enum(["cafe", "restaurant", "bakery", "juice_shop", "cloud_kitchen", "food_truck", "other"]),
   city: z.string().trim().min(2, "Enter your city").max(80),
   ownerName: z.string().trim().min(2, "Enter your name").max(120),
-  ownerEmail: z.email("Enter a valid email").trim().toLowerCase().max(200),
+  ownerEmail: emailField().pipe(z.string().max(200)),
   ownerPhone: phone,
   planCode: z.string().trim().min(2).max(40),
   billingCycle: z.enum(["monthly", "annual"]),
@@ -67,7 +70,7 @@ export const businessProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(120),
   legalName: z.string().trim().max(160).optional(),
   taxRegistrationNo: z.string().trim().toUpperCase().max(20).regex(/^[0-9A-Z]*$/, "Letters and digits only").optional(),
-  email: z.email().trim().optional().or(z.literal("")),
+  email: z.string().trim().pipe(z.union([z.literal(""), z.email("Enter a valid email")])).optional(),
   phone: phone.optional().or(z.literal("")),
   addressLine1: z.string().trim().max(200).optional(),
   addressLine2: z.string().trim().max(200).optional(),

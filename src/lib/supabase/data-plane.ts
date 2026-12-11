@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import type { DataPlaneRef } from "@/lib/tenancy/resolve";
 
 /**
@@ -11,6 +12,9 @@ import type { DataPlaneRef } from "@/lib/tenancy/resolve";
  */
 export async function dataPlaneSession(dp: DataPlaneRef): Promise<SupabaseClient> {
   const cookieStore = await cookies();
+  // Auth clients read the clock (token expiry): only ever run them for a real request,
+  // never during a prerender or runtime prefetch.
+  await connection();
   return createServerClient(dp.url, dp.anonKey, {
     cookies: {
       getAll: () => cookieStore.getAll(),

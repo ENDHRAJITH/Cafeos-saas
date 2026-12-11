@@ -10,7 +10,9 @@ validates input with zod (`src/lib/validation/`).
 | GET, POST | `/api/cron/provisioning` | `Authorization: Bearer $CRON_SECRET` | Runs due provisioning jobs (≈50 s budget). 404 in dedicated mode |
 | GET | `/api/health` | none | Liveness: `{"status":"ok"}` |
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
-| GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery), sets session, redirects |
+| GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery/magiclink), sets session, activates a pending staff invite, redirects |
+| GET | `/t/<slug>/qr/<qr_id>[?download=1]` | staff with `tables.view` | QR code as SVG. 404 for anyone else |
+| GET | `/order/<slug>/<token>` | none | QR landing page. Only active codes on active tables/branches resolve; noindex |
 
 ## Server actions
 
@@ -23,6 +25,15 @@ validates input with zod (`src/lib/validation/`).
 | `registerSharedDataPlane`, `setDataPlaneStatus` | `app/platform/(console)/infrastructure/actions.ts` | super_admin / operations |
 | `tenantSignIn`, `tenantSignOut`, `requestPasswordReset`, `setPassword` | `app/t/[tenant]/auth-actions.ts` | Rate-limited; membership checked |
 | `saveBusinessProfile` | `app/t/[tenant]/(app)/settings/actions.ts` | `settings.manage`, and RLS |
+| `saveBranch`, `archiveBranch` / `saveBranchSettings`, `saveHours`, `saveStation` | `app/t/[tenant]/(app)/branches/actions.ts` | `branches.manage` / `settings.manage`, and RLS |
+| `saveTax` | `app/t/[tenant]/(app)/settings/taxes/actions.ts` | `settings.manage`, and RLS |
+| `saveCategory`, `archiveCategory`, `saveProduct`, `archiveProduct`, `setProductAvailable`, `uploadProductImage`, `removeProductImage`, `saveVariant`, `removeVariant`, `setProductAddonGroups`, `saveBranchOverride`, `addAvailability`, `removeAvailability`, `saveAddonGroup`, `saveAddon`, `removeAddon` | `app/t/[tenant]/(app)/menu/actions.ts` | `menu.manage`, and RLS |
+| `saveTable`, `addTables`, `regenerateTableQr`, `regenerateBranchQr`, `deleteTable` | `app/t/[tenant]/(app)/tables/actions.ts` | `tables.manage`, and RLS |
+| `inviteStaff`, `resendInvite`, `updateStaff`, `setStaffStatus`, `setStaffPin`, `clearStaffPin`, `createRole`, `deleteRole`, `setRolePermissions` | `app/t/[tenant]/(app)/staff/actions.ts` | `staff.manage` (permissions: owner only), escalation guards in the DB; invites rate-limited 30/h |
+| `setOwnPin` | `app/t/[tenant]/(app)/staff/actions.ts` | Any active member, own profile only |
+
+All tenant actions go through `tenantAction()` (`src/lib/tenant-action.ts`), which loads the
+staff context, checks the permission and maps database errors to safe messages.
 
 ## Database RPCs (tenant data plane)
 
@@ -31,6 +42,12 @@ validates input with zod (`src/lib/validation/`).
 | `transition_order(order_id, to, reason)` | authenticated | Per-target permission; cannot confirm |
 | `bootstrap_tenant(...)`, `attach_tenant_owner`, `find_auth_user_id`, `sync_tenant_state` | service_role | Provisioning |
 | `claim_outbox_events(limit, lease)` | service_role | Notification worker |
+| `accept_staff_invite(tenant)` | authenticated | Own invited profile → active |
+| `check_staff_assignment(tenant, role, branches)` | authenticated | Pre-check before an invite creates an auth user |
+| `set_staff_pos_pin(staff, hash)` | authenticated | Same authority as editing that staff member |
+| `set_own_pos_pin(tenant, hash)` | authenticated | Own profile only |
+| `set_business_hours(branch, hours)` | authenticated | `settings.manage` + branch access |
+| `rotate_table_qr(table, token)` | authenticated | `tables.manage` + branch access |
 
 ## Control-plane RPCs
 

@@ -1,5 +1,7 @@
 "use server";
 
+import { emailField } from "@/lib/validation/tenant";
+
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { controlPlaneSession } from "@/lib/supabase/control-plane";
@@ -7,7 +9,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { auditPlatform, requestMeta } from "@/lib/audit";
 import type { FormState } from "@/lib/validation/tenant";
 
-const loginSchema = z.object({ email: z.email().trim().toLowerCase(), password: z.string().min(8).max(200) });
+const loginSchema = z.object({ email: emailField(), password: z.string().min(8).max(200) });
 
 export async function platformSignIn(_prev: FormState, fd: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse({ email: fd.get("email"), password: fd.get("password") });

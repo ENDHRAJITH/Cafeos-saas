@@ -26,6 +26,8 @@
    `redirectTo = <APP_URL>/t/<slug>`, so a single template works for every tenant:
    - **Invite user**: `{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite`
    - **Reset password**: `{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+   - **Magic link**: `{{ .RedirectTo }}/auth/confirm?token_hash={{ .TokenHash }}&type=magiclink`
+     (staff invites for people who already have a login on the same pool, and invite resends)
 5. Configure custom SMTP for production. Supabase's built-in sender is heavily rate-limited.
 6. Register the pool in **Platform → Infrastructure**. The app probes it before saving, and
    the service key is stored encrypted.

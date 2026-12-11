@@ -65,8 +65,8 @@ export async function proxy(req: NextRequest) {
     if (pathname.startsWith("/platform") || pathname === "/register") {
       return withHeaders(new NextResponse("Not found", { status: 404 }));
     }
-    // A tenant host serves only its own tenant: /t/<another-slug>/… is not reachable here.
-    if (pathname.startsWith("/t/") && pathname.split("/")[2] !== tenantSlug) {
+    // A tenant host serves only its own tenant: /t/<another-slug>/… and /order/<another-slug>/… are not reachable here.
+    if ((pathname.startsWith("/t/") || pathname.startsWith("/order/")) && pathname.split("/")[2] !== tenantSlug) {
       return withHeaders(new NextResponse("Not found", { status: 404 }));
     }
     if (!pathname.startsWith("/t/") && !pathname.startsWith("/order/") && !pathname.startsWith("/api/")) {

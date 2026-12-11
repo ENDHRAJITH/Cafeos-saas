@@ -381,4 +381,193 @@ do $$ begin
                  'price change audited with actor, before and after');
 end $$;
 
+-- =============================================================================
+-- Phase 2: limits, escalation guards, PINs, invites, atomic helpers
+-- =============================================================================
+\echo '-- phase 2 fixtures'
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}', '{}');
+insert into auth.users (id, email) values
+  ('a0000000-0000-0000-0000-000000000005', 'admin@cafe-a.test'),
+  ('a0000000-0000-0000-0000-000000000006', 'lead@cafe-a.test'),
+  ('a0000000-0000-0000-0000-000000000007', 'new1@cafe-a.test'),
+  ('a0000000-0000-0000-0000-000000000008', 'new2@cafe-a.test'),
+  ('a0000000-0000-0000-0000-000000000009', 'new3@cafe-a.test');
+insert into public.roles (id, tenant_id, key, name) values
+  ('70000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'shift_lead', 'Shift lead'),
+  ('70000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000a', 'viewer', 'Menu viewer');
+insert into public.role_permissions (tenant_id, role_id, permission_key) values
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', 'staff.manage'),
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', 'staff.view'),
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', 'menu.view'),
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000002', 'menu.view');
+insert into public.branches (id, tenant_id, code, name) values
+  ('b2000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000a', 'SECOND', 'Second branch');
+insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status, branch_ids)
+select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000005', r.id, 'Admin A', 'active',
+       array[(select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN')]
+  from public.roles r where r.tenant_id = '00000000-0000-0000-0000-00000000000a' and r.key = 'admin';
+insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status)
+values ('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000006', '70000000-0000-0000-0000-000000000001', 'Lead A', 'active');
+
+do $$ begin
+  perform tst.eq((select count(*) from public.staff_profiles where email = 'owner@cafe-a.test'), 1, 'staff email snapshot filled from auth.users');
+end $$;
+
+\echo '-- escalation guards (shift lead: staff.manage + staff.view + menu.view)'
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000006"}', true);
+select tst.expect_error($q$insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status)
+  select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000007', id, 'X Y', 'invited'
+  from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'cashier'$q$,
+  '42501', 'cannot assign a role with permissions the inviter lacks');
+select tst.expect_error($q$insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status)
+  select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000007', id, 'X Y', 'invited'
+  from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'owner'$q$,
+  '42501', 'non-owner cannot assign the owner role');
+insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status)
+values ('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000007', '70000000-0000-0000-0000-000000000002', 'New One', 'invited');
+do $$
+declare n int;
+begin
+  update public.staff_profiles set status = 'suspended' where user_id = 'a0000000-0000-0000-0000-000000000003';
+  get diagnostics n = row_count;
+  perform tst.eq(n, 0, 'cannot suspend staff whose role exceeds own permissions');
+  update public.staff_profiles set display_name = 'Lead Self' where user_id = 'a0000000-0000-0000-0000-000000000006';
+  get diagnostics n = row_count;
+  perform tst.eq(n, 0, 'cannot edit own staff profile');
+end $$;
+select tst.expect_error($q$select pos_pin_hash from public.staff_profiles$q$, '42501', 'PIN hash column is not readable');
+do $$ begin
+  perform tst.eq((public.check_staff_assignment('00000000-0000-0000-0000-00000000000a',
+    (select id from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'cashier'), null) = 'role_not_assignable')::int, 1,
+    'invite pre-check reports a role the inviter cannot assign');
+  perform tst.eq((public.check_staff_assignment('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000002', null) is null)::int, 1,
+    'invite pre-check allows an assignable role');
+end $$;
+select tst.expect_error($q$update public.staff_profiles set email = 'x@y.z' where user_id = 'a0000000-0000-0000-0000-000000000007'$q$,
+  '42501', 'email snapshot is not writable');
+commit;
+
+\echo '-- escalation guards (branch-restricted admin)'
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000005"}', true);
+select tst.expect_error($q$insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status, branch_ids)
+  select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000008', id, 'X Y', 'invited', null
+  from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'cashier'$q$,
+  '42501', 'branch-restricted admin cannot grant all-branch access');
+select tst.expect_error($q$insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status, branch_ids)
+  values ('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000008',
+          (select id from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'cashier'),
+          'X Y', 'invited', array['b2000000-0000-0000-0000-000000000002'::uuid])$q$,
+  '42501', 'branch-restricted admin cannot grant another branch');
+insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status, branch_ids)
+select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000008', r.id, 'New Two', 'invited', array[b.id]
+  from public.roles r, public.branches b
+ where r.tenant_id = '00000000-0000-0000-0000-00000000000a' and r.key = 'cashier'
+   and b.tenant_id = r.tenant_id and b.code = 'MAIN';
+select tst.expect_error($q$select public.set_staff_pos_pin(
+  (select id from public.staff_profiles where user_id = 'a0000000-0000-0000-0000-000000000002'), 'scrypt$16384$8$1$c2FsdA$aGFzaA')$q$,
+  '42501', 'cannot set PIN of staff outside own branches');
+commit;
+
+\echo '-- PINs, invites (owner)'
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.set_staff_pos_pin((select id from public.staff_profiles where user_id = 'a0000000-0000-0000-0000-000000000002'),
+                                'scrypt$16384$8$1$c2FsdA$aGFzaA');
+do $$ begin
+  perform tst.eq((select count(*) from public.staff_profiles where user_id = 'a0000000-0000-0000-0000-000000000002' and has_pos_pin), 1,
+                 'owner sets a PIN; only has_pos_pin is visible');
+end $$;
+select tst.expect_error($q$select public.set_staff_pos_pin(
+  (select id from public.staff_profiles where user_id = 'a0000000-0000-0000-0000-000000000002'), '1234')$q$,
+  '23514', 'plaintext PIN rejected by hash format check');
+select tst.expect_error($q$insert into public.roles (tenant_id, key, name) values ('00000000-0000-0000-0000-00000000000a', 'barista', 'Barista')$q$,
+  '42501', 'custom roles require the advanced_permissions feature');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000002"}', true);
+select public.set_own_pos_pin('00000000-0000-0000-0000-00000000000a', 'scrypt$16384$8$1$c2FsdA$b3du');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000007"}', true);
+do $$ begin
+  perform tst.eq((select count(*) from public.staff_profiles), 1, 'invited user sees only their own membership row');
+  perform tst.eq((select count(*) from public.products), 0, 'invited (not yet accepted) user sees no business data');
+  perform tst.eq(public.accept_staff_invite('00000000-0000-0000-0000-00000000000a')::int, 1, 'invite accepted');
+  perform tst.eq(public.accept_staff_invite('00000000-0000-0000-0000-00000000000b')::int, 0, 'cannot accept another tenant''s invite');
+end $$;
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.staff_profiles where user_id = 'a0000000-0000-0000-0000-000000000007' and status = 'active' and joined_at is not null), 1,
+                 'accepted invite is active');
+end $$;
+
+\echo '-- plan limits'
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}',
+                                '{"tables": 1, "branches": 2, "staff": 8, "products": null}');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$insert into public.restaurant_tables (tenant_id, branch_id, label)
+  select tenant_id, id, 'T06' from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN'$q$,
+  'PL001', 'table limit enforced');
+select tst.expect_error($q$insert into public.branches (tenant_id, code, name) values ('00000000-0000-0000-0000-00000000000a', 'THIRD', 'Third')$q$,
+  'PL001', 'branch limit enforced');
+select tst.expect_error($q$insert into public.staff_profiles (tenant_id, user_id, role_id, display_name, status)
+  select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000009', id, 'New Three', 'invited'
+  from public.roles where tenant_id = '00000000-0000-0000-0000-00000000000a' and key = 'kitchen'$q$,
+  'PL001', 'staff limit enforced (invited + active count)');
+insert into public.products (tenant_id, category_id, name, base_price_minor)
+values ('00000000-0000-0000-0000-00000000000a', 'c000000a-0000-0000-0000-000000000001', 'Fries', 9000);
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.products where name = 'Fries'), 1, 'null limit = unlimited');
+end $$;
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}', '{}');
+
+\echo '-- atomic helpers'
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select public.rotate_table_qr('e000000a-0000-0000-0000-000000000005', 'tok_aaaaaaaaaaaaaaaaaaaaaa');
+select public.rotate_table_qr('e000000a-0000-0000-0000-000000000005', 'tok_bbbbbbbbbbbbbbbbbbbbbb');
+do $$ begin
+  perform tst.eq((select count(*) from public.qr_codes where table_id = 'e000000a-0000-0000-0000-000000000005' and is_active), 1,
+                 'rotation leaves exactly one active QR');
+  perform tst.eq((select count(*) from public.qr_codes where token = 'tok_aaaaaaaaaaaaaaaaaaaaaa' and not is_active and replaced_by_id is not null), 1,
+                 'old QR deactivated and linked to replacement');
+end $$;
+select tst.expect_error($q$select public.set_business_hours(
+  (select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN'), '[]')$q$,
+  '42501', 'cashier cannot change business hours');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000002"}', true);
+select tst.expect_error($q$select public.rotate_table_qr('e000000a-0000-0000-0000-000000000005', 'tok_cccccccccccccccccccccc')$q$,
+  'P0002', 'kitchen staff cannot rotate QR codes (table not visible)');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.set_business_hours((select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN'),
+  '[{"weekday":0,"is_closed":true},{"weekday":1,"opens_at":"08:00","closes_at":"22:00"},{"weekday":1,"opens_at":"23:00","closes_at":"23:30"}]');
+select public.set_business_hours((select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN'),
+  '[{"weekday":0,"is_closed":true},{"weekday":1,"opens_at":"08:00","closes_at":"22:00"}]');
+do $$ begin
+  perform tst.eq((select count(*) from public.business_hours where tenant_id = '00000000-0000-0000-0000-00000000000a'), 2,
+                 'business hours replaced atomically');
+end $$;
+commit;
+
 \echo 'tenant suite: OK'

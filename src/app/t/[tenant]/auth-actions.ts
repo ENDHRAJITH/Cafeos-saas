@@ -1,5 +1,7 @@
 "use server";
 
+import { emailField } from "@/lib/validation/tenant";
+
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { dataPlaneSession } from "@/lib/supabase/data-plane";
@@ -9,7 +11,7 @@ import { requestMeta } from "@/lib/audit";
 import { env } from "@/lib/env";
 import type { FormState } from "@/lib/validation/tenant";
 
-const loginSchema = z.object({ email: z.email().trim().toLowerCase(), password: z.string().min(8).max(200) });
+const loginSchema = z.object({ email: emailField(), password: z.string().min(8).max(200) });
 const GENERIC = "Invalid email or password.";
 
 async function operationalTenant(slug: string) {
@@ -35,6 +37,8 @@ export async function tenantSignIn(slug: string, _prev: FormState, fd: FormData)
 
   // Shared pools hold users of many cafes: a valid password is not enough, the
   // user must be an active member of THIS tenant (RLS returns only own row).
+  // A pending invitation is accepted by signing in with an existing account.
+  await db.rpc("accept_staff_invite", { p_tenant_id: tenant.id });
   const { data: staff } = await db.from("staff_profiles").select("id")
     .eq("tenant_id", tenant.id).eq("user_id", data.user.id).eq("status", "active").maybeSingle();
   if (!staff) {
@@ -51,7 +55,7 @@ export async function tenantSignOut(slug: string) {
 }
 
 export async function requestPasswordReset(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
-  const email = z.email().safeParse(String(fd.get("email") ?? "").trim().toLowerCase());
+  const email = emailField().safeParse(String(fd.get("email") ?? ""));
   if (!email.success) return { ok: false, message: "Enter a valid email." };
   const tenant = await operationalTenant(slug);
   const done: FormState = { ok: true, message: "If an account exists for that email, a reset link is on its way." };

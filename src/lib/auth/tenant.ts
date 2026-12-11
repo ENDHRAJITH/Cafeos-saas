@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dataPlaneSession } from "@/lib/supabase/data-plane";
 import { isTenantOperational, resolveTenantBySlug, type TenantContext } from "@/lib/tenancy/resolve";
 import { hasPermission, type Permission, type StaffPermissions } from "@/domain/rbac/permissions";
+import type { FeatureKey, PlanLimits } from "@/domain/plans/features";
 import { AuthorizationError } from "./platform";
 
 export type StaffContext = {
@@ -17,6 +18,9 @@ export type StaffContext = {
   branchIds: string[] | null;
   permissions: StaffPermissions;
   can: (p: Permission) => boolean;
+  /** Plan features and limits as mirrored into the tenant database. */
+  plan: { code: string; features: string[]; limits: PlanLimits };
+  hasFeature: (f: FeatureKey) => boolean;
 };
 
 type StaffRow = {
@@ -45,12 +49,15 @@ export async function loadStaffContext(slug: string): Promise<TenantGate> {
   const { data: { user } } = await db.auth.getUser();
   if (!user) return { kind: "signed_out", tenant };
 
-  const { data } = await db
-    .from("staff_profiles")
-    .select("id, display_name, branch_ids, status, roles ( key, name, is_owner, role_permissions ( permission_key ) )")
-    .eq("tenant_id", tenant.id).eq("user_id", user.id).eq("status", "active")
-    .maybeSingle<StaffRow>();
-  if (!data?.roles) return { kind: "not_member", tenant };
+  const [{ data }, { data: mirror }] = await Promise.all([
+    db.from("staff_profiles")
+      .select("id, display_name, branch_ids, status, roles ( key, name, is_owner, role_permissions ( permission_key ) )")
+      .eq("tenant_id", tenant.id).eq("user_id", user.id).eq("status", "active")
+      .maybeSingle<StaffRow>(),
+    db.from("tenants").select("plan_code, features, limits").eq("id", tenant.id)
+      .maybeSingle<{ plan_code: string; features: string[]; limits: PlanLimits }>(),
+  ]);
+  if (!data?.roles || !mirror) return { kind: "not_member", tenant };
 
   const permissions: StaffPermissions = {
     isOwner: data.roles.is_owner,
@@ -62,6 +69,8 @@ export async function loadStaffContext(slug: string): Promise<TenantGate> {
       tenant, db, userId: user.id, email: user.email ?? null, staffId: data.id, displayName: data.display_name,
       role: { key: data.roles.key, name: data.roles.name, isOwner: data.roles.is_owner },
       branchIds: data.branch_ids, permissions, can: (p) => hasPermission(permissions, p),
+      plan: { code: mirror.plan_code, features: mirror.features, limits: mirror.limits ?? {} },
+      hasFeature: (f) => mirror.features.includes(f),
     },
   };
 }

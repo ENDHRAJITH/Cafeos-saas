@@ -26,6 +26,9 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/t/[tenant]/auth/
   const db = await dataPlaneSession(tenant.dataPlane);
   const { error } = await db.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) return NextResponse.redirect(fail);
+  // Invitation links (and magic links sent to existing users) accept a pending
+  // staff invitation for this tenant; a no-op for anyone else.
+  await db.rpc("accept_staff_invite", { p_tenant_id: tenant.id });
   const next = type === "invite" || type === "recovery" ? `/t/${slug}/set-password` : `/t/${slug}`;
   return NextResponse.redirect(new URL(next, req.url));
 }

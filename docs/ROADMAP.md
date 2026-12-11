@@ -39,10 +39,26 @@ A feature is never marked done because a screen exists.
 
 ## Phase 2: menu, branches, tables, staff
 
-- Menu CRUD: categories, products, variants, add-ons, availability, branch price overrides, images in Storage.
-- Branches, business hours and tax settings UI.
-- Tables and QR codes: generate and print using the `qrcode` package (already a dependency).
-- Staff: invites, roles and permission editor, branch assignment, POS PIN.
+Verified with unit tests, the SQL suite, a production build and a browser run against a local
+Supabase-compatible stack (Postgres 16, GoTrue, PostgREST, a mail catcher). Supabase Storage was not part of
+that stack.
+
+| Area | Status | Notes |
+|---|---|---|
+| Categories (one nesting level), products, sizes, sold-out toggle | Done | Prices in paise, validated server-side |
+| Add-on groups and options, attaching groups to products | Done | min ≤ max enforced |
+| Availability schedules (days, times, dates, branch) | Done | Stored only: enforcement happens when ordering ships (Phase 3) |
+| Per-branch price, listing and stock overrides | Done | Saving the standard values deletes the override row |
+| Product photos in Storage (`menu-media`) | Implemented, **not run against Storage** | File type sniffed from bytes, 5 MB cap, tenant-prefixed paths, storage RLS from Phase 1 |
+| Branches, business hours, service charge, kitchen stations | Done | Hours may pass midnight; a new branch gets its settings row automatically |
+| Tax rates (GST split into CGST/SGST) | Done | One default |
+| Tables, bulk add, QR generate / rotate / download / print sheet | Done | Takeaway and counter QR per branch |
+| QR landing page `/order/<slug>/<token>` | Done (placeholder) | Resolves only active codes; says ordering is coming soon |
+| Staff invites (new and existing auth users), resend, suspend | Done | Invite → set password → active, tested through email |
+| Roles and permission editor | Done | Custom roles need the `advanced_permissions` plan feature; only owners edit permissions |
+| Branch assignment | Done | Restricted admins can only assign branches they hold |
+| POS PIN (set by manager or by self) | Done | scrypt hash, never readable; PIN *use* arrives with POS (Phase 5) |
+| Plan limits (branches, products, tables, staff) | Done | Enforced by DB triggers (`PL001`) |
 
 ## Phase 3: customer QR ordering
 
@@ -92,5 +108,7 @@ The schema and deduction logic already exist and are tested.
 
 - One Supabase Auth per data plane. The same email on two tenants in one pool is the same
   auth user (with separate memberships) and therefore the same password.
-- Plan limits (branches, staff, products) are stored but not yet enforced.
+- Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
+- Product photo upload has not been run against real Supabase Storage.
+- Plan downgrades do not remove existing rows above the new limit; they only block new ones.
 - Vercel Cron's minimum interval depends on the Vercel plan.
