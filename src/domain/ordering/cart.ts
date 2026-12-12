@@ -1,4 +1,5 @@
 import { priceOrder, type CatalogueLine, type PricingResult } from "@/domain/pricing/calculate";
+import type { Minor } from "@/domain/money";
 import type { MenuProduct } from "./menu";
 
 /**
@@ -50,7 +51,10 @@ export function lineProblem(product: MenuProduct | undefined, l: CartLineInput):
 }
 
 /** Validates every line against the menu, then prices the whole order. */
-export function priceCart(products: Map<string, MenuProduct>, cart: CartLineInput[], settings: CartSettings): PricedCart {
+/** Discounts already decided (coupon amount from the server quote, points value). */
+export type CartPromotions = { couponDiscount?: Minor; loyaltyDiscount?: Minor };
+
+export function priceCart(products: Map<string, MenuProduct>, cart: CartLineInput[], settings: CartSettings, promo: CartPromotions = {}): PricedCart {
   if (cart.length === 0) return { ok: false, problems: [{ line: -1, productId: "", message: "Your cart is empty." }] };
   if (cart.length > MAX_LINES) return { ok: false, problems: [{ line: -1, productId: "", message: `An order can have up to ${MAX_LINES} lines.` }] };
 
@@ -82,6 +86,8 @@ export function priceCart(products: Map<string, MenuProduct>, cart: CartLineInpu
     pricesIncludeTax: settings.pricesIncludeTax,
     serviceChargeBps: settings.serviceChargeBps,
     deliveryCharge: 0,
+    coupon: promo.couponDiscount ? { kind: "flat", value: promo.couponDiscount, minOrder: 0 } : null,
+    loyaltyDiscount: promo.loyaltyDiscount ?? 0,
     roundToRupee: false,
   });
   return { ok: true, lines, pricing };

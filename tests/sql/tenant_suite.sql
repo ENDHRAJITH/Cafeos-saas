@@ -1072,4 +1072,196 @@ begin
   perform tst.eq((select status from public.outbox_events where id = v_id), 'done', 'outbox event completed');
 end $$;
 
+-- -----------------------------------------------------------------------------
+-- Phase 7: offers, coupons, loyalty points
+-- -----------------------------------------------------------------------------
+create function tst.expect_hint(p_sql text, p_hint text, p_label text) returns void language plpgsql as $$
+declare v_hint text;
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    get stacked diagnostics v_hint = pg_exception_hint;
+    if v_hint = p_hint then raise warning 'PASS  %', p_label; return; end if;
+    raise exception 'FAIL  %: expected hint % but got % / % (%)', p_label, p_hint, v_hint, sqlstate, sqlerrm;
+  end;
+  raise exception 'FAIL  %: expected hint % but statement succeeded', p_label, p_hint;
+end $$;
+-- A one-line POS bill of p_qty burgers (₹150, 5% tax) with p_discount off.
+create function tst.promo_order(p_qty int, p_discount bigint, p_phone text) returns jsonb language sql as $$
+  select jsonb_build_object('subtotal_minor', 15000 * p_qty, 'discount_minor', p_discount,
+    'tax_minor', ((15000 * p_qty - p_discount) * 500 + 5000) / 10000, 'tax_inclusive', false, 'service_charge_minor', 0,
+    'round_off_minor', 0, 'total_minor', (15000 * p_qty - p_discount) + ((15000 * p_qty - p_discount) * 500 + 5000) / 10000,
+    'order_type', 'takeaway', 'table_id', null, 'customer_name', 'Loyal', 'customer_phone', p_phone)
+$$;
+create function tst.promo_items(p_qty int, p_discount bigint) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('product_id', 'd000000a-0000-0000-0000-000000000001', 'product_name', 'Classic Chicken Burger',
+    'unit_price_minor', 15000, 'quantity', p_qty, 'addons_total_minor', 0, 'line_subtotal_minor', 15000 * p_qty, 'discount_minor', p_discount,
+    'tax_rate_bps', 500, 'tax_minor', ((15000 * p_qty - p_discount) * 500 + 5000) / 10000,
+    'line_total_minor', (15000 * p_qty - p_discount) + ((15000 * p_qty - p_discount) * 500 + 5000) / 10000, 'addons', '[]'::jsonb))
+$$;
+create function tst.coupon(p_code text) returns uuid language sql as $$
+  select id from public.coupons where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = p_code::citext
+$$;
+create function tst.pos_promo(p_key text, p_qty int, p_discount bigint, p_phone text, p_coupon text, p_points int, p_pay boolean default false)
+returns jsonb language sql as $$
+  select public.create_pos_order_v2('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003', tst.main_branch(),
+    p_key, tst.promo_order(p_qty, p_discount, p_phone), tst.promo_items(p_qty, p_discount),
+    case when p_pay then jsonb_build_array(jsonb_build_object('method', 'cash',
+      'amount_minor', (tst.promo_order(p_qty, p_discount, p_phone)->>'total_minor')::bigint)) else '[]'::jsonb end,
+    case when p_coupon is null then null else tst.coupon(p_coupon) end, p_points)
+$$;
+create function tst.points(p_phone text) returns integer language sql as $$
+  select coalesce((select a.points_balance from public.loyalty_accounts a join public.customers c on c.id = a.customer_id
+                    where c.tenant_id = '00000000-0000-0000-0000-00000000000a' and c.phone = p_phone), 0)
+$$;
+grant execute on all functions in schema tst to service_role, authenticated, anon;
+
+update public.loyalty_settings set is_enabled = true, points_per_100_minor = 0.05, point_value_minor = 100,
+       min_redeem_points = 10, max_redeem_pct_bps = 5000
+ where tenant_id = '00000000-0000-0000-0000-00000000000a';
+insert into public.coupons (tenant_id, code, name, kind, value, max_discount_minor, min_order_minor, usage_limit_total,
+                            auto_apply, channels, first_order_only, valid_days)
+values ('00000000-0000-0000-0000-00000000000a', 'SAVE10', '10% off', 'percent', 1000, 2000, 20000, null, false, '{qr,pos}', false, null),
+       ('00000000-0000-0000-0000-00000000000a', 'FLAT50', '₹50 off', 'flat', 5000, null, 0, 1, false, '{qr,pos}', false, null),
+       ('00000000-0000-0000-0000-00000000000a', 'AUTO-WELCOME', 'Welcome ₹30', 'flat', 3000, null, 0, null, true, '{pos}', true, null),
+       ('00000000-0000-0000-0000-00000000000a', 'AUTO-HAPPY', 'Happy hour', 'percent', 500, null, 0, null, true, '{qr,pos}', false,
+        array[((extract(dow from now() at time zone 'Asia/Kolkata')::int + 1) % 7)::smallint]),
+       ('00000000-0000-0000-0000-00000000000b', 'SAVE10', 'Other tenant', 'percent', 9000, null, 0, null, false, '{qr,pos}', false, null);
+
+begin;
+set local role service_role;
+do $$
+declare q jsonb;
+begin
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'pos', 30000, 'save10', null);
+  perform tst.eq((q->'coupon'->>'discount_minor')::numeric, 2000, 'percent coupon capped at its maximum (code is case-insensitive)');
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'pos', 15000, 'SAVE10', null);
+  perform tst.eq(q->>'code_problem', 'min_order:20000', 'minimum order explained');
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'qr', 30000, 'NOPE', null);
+  perform tst.eq(q->>'code_problem', 'not_found', 'unknown code');
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'pos', 30000, 'AUTO-WELCOME', null);
+  perform tst.eq(q->>'code_problem', 'not_found', 'offers cannot be typed in as codes');
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'pos', 30000, null, '+919811100009');
+  perform tst.eq(q->'coupon'->>'name', 'Welcome ₹30', 'first-order offer applied by itself for a new number');
+  perform tst.eq(case when q->'offers' @> '[{"name":"Happy hour"}]' then 1 else 0 end, 0, 'offer outside its days is not on');
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'qr', 30000, null, '+919811100009');
+  perform tst.eq(case when q->'coupon' = 'null'::jsonb then 1 else 0 end, 1, 'POS-only offer not given on QR');
+  perform tst.eq(case when q->'loyalty' is not null and q->'customer' = 'null'::jsonb then 1 else 0 end, 1, 'loyalty rules in the quote, unknown customer');
+end $$;
+commit;
+
+begin;
+set local role service_role;
+-- coupon order, paid in cash
+select tst.pos_promo('promo-key-000000000000001', 2, 2000, '+919811100001', 'SAVE10', 0, true);
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000002', 2, 3000, '+919811100001', 'SAVE10', 0)$q$,
+  'promotion_mismatch', 'a discount bigger than the coupon is refused');
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000003', 1, 2000, '+919811100001', 'SAVE10', 0)$q$,
+  'coupon_min_order', 'coupon refused under its minimum order');
+select tst.expect_error($q$do $x$ begin
+    perform public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003', tst.main_branch(),
+      'promo-key-000000000000004', tst.promo_order(1, 1000, null), tst.promo_items(1, 1000));
+    execute 'set constraints all immediate';
+  end $x$$q$, '23514', 'an order discount without a coupon or points is refused');
+-- usage limit
+select tst.pos_promo('promo-key-000000000000005', 1, 5000, '+919811100002', 'FLAT50', 0);
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000006', 1, 5000, '+919811100003', 'FLAT50', 0)$q$,
+  'coupon_used_up', 'coupon usage limit enforced');
+commit;
+
+-- QR checkout with a code
+begin;
+set local role service_role;
+select public.create_qr_order_v2('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'promo-qr-key-000000000001',
+  tst.promo_order(2, 2000, '+919811100004'), tst.promo_items(2, 2000), '{}', tst.coupon('SAVE10'));
+select tst.expect_hint($q$select public.create_qr_order_v2('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'promo-qr-key-000000000002',
+  tst.promo_order(2, 3000, '+919811100004'), tst.promo_items(2, 3000), '{}', tst.coupon('AUTO-WELCOME'))$q$,
+  'coupon_wrong_channel', 'POS-only offer refused on a QR order');
+commit;
+do $$ begin
+  perform tst.eq((select coupon_discount_minor from public.orders where idempotency_key = 'promo-qr-key-000000000001'), 2000, 'QR order takes a coupon');
+end $$;
+
+-- complete + pay the first order: stats and points
+update public.orders set status = 'accepted' where idempotency_key = 'promo-key-000000000000001';
+update public.orders set status = 'preparing' where idempotency_key = 'promo-key-000000000000001';
+update public.orders set status = 'ready' where idempotency_key = 'promo-key-000000000000001';
+update public.orders set status = 'completed' where idempotency_key = 'promo-key-000000000000001';
+-- cancelling the FLAT50 order frees its use
+select set_config('app.transition_reason', 'test', false);
+update public.orders set status = 'cancelled', cancel_reason = 'test' where idempotency_key = 'promo-key-000000000000005';
+
+do $$
+declare o public.orders;
+begin
+  select * into o from public.orders where idempotency_key = 'promo-key-000000000000001';
+  perform tst.eq(o.discount_minor, 2000, 'coupon discount stored on the order');
+  perform tst.eq(o.coupon_discount_minor, 2000, 'order records the coupon part');
+  perform tst.eq(o.total_minor, 29400, 'tax charged on the discounted amount');
+  perform tst.eq((select count(*) from public.coupon_redemptions where order_id = o.id and discount_minor = 2000), 1, 'redemption recorded');
+  perform tst.eq(tst.points('+919811100001'), 14, 'points earned on completion: 5 per ₹100 of ₹294');
+  perform tst.eq((select total_orders from public.customers where phone = '+919811100001' and tenant_id = o.tenant_id), 1, 'visit counted');
+  perform tst.eq((select total_spent_minor from public.customers where phone = '+919811100001' and tenant_id = o.tenant_id), 29400, 'spend counted');
+  perform tst.eq((select count(*) from public.coupon_redemptions r join public.orders x on x.id = r.order_id
+                   where x.idempotency_key = 'promo-key-000000000000005' and r.reversed_at is not null), 1, 'cancelled order frees the coupon use');
+end $$;
+
+-- staff adjustments
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.adjust_loyalty_points((select id from public.customers where phone = '+919811100001'), 100, 'gift')$q$,
+  '42501', 'cashier cannot give points');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.adjust_loyalty_points((select id from public.customers where phone = '+919811100001'), 100, 'Welcome gift');
+select tst.expect_error($q$select public.adjust_loyalty_points((select id from public.customers where phone = '+919811100001'), -1000, 'too many')$q$,
+  '23514', 'adjustment cannot make the balance negative');
+select tst.expect_error($q$select public.adjust_loyalty_points((select id from public.customers where phone = '+919811100001'), 5, '')$q$,
+  '23514', 'adjustment needs a reason');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.adjust_loyalty_points((select id from public.customers where phone = '+919811100001' and tenant_id = '00000000-0000-0000-0000-00000000000a'), 5, 'cross tenant')$q$,
+  '42501', 'another tenant cannot give points');
+commit;
+
+-- redeem at the POS
+begin;
+set local role service_role;
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000007', 1, 8000, '+919811100001', null, 80)$q$,
+  'points_over_cap', 'points cannot pay more than the allowed share of the bill');
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000008', 10, 50000, '+919811100001', null, 500)$q$,
+  'points_insufficient', 'cannot use more points than the balance');
+select tst.expect_hint($q$select tst.pos_promo('promo-key-000000000000009', 1, 500, '+919811100001', null, 5)$q$,
+  'points_below_min', 'minimum points to redeem enforced');
+select tst.pos_promo('promo-key-000000000000010', 1, 2000, '+919811100001', null, 20);
+select tst.pos_promo('promo-key-000000000000010', 1, 2000, '+919811100001', null, 20);
+commit;
+
+do $$ begin
+  perform tst.eq(tst.points('+919811100001'), 94, 'points redeemed once (retry does not redeem twice): 14 + 100 - 20');
+  perform tst.eq((select loyalty_points_redeemed from public.orders where idempotency_key = 'promo-key-000000000000010'), 20, 'order records points used');
+end $$;
+select set_config('app.transition_reason', 'test', false);
+update public.orders set status = 'cancelled', cancel_reason = 'customer left' where idempotency_key = 'promo-key-000000000000010';
+do $$ begin
+  perform tst.eq(tst.points('+919811100001'), 114, 'cancelled bill gives the points back');
+  perform tst.eq((select count(*) from public.loyalty_transactions t join public.customers c on c.id = (select customer_id from public.loyalty_accounts where id = t.account_id)
+                   where c.phone = '+919811100001'), 4, 'every change is in the ledger (earn, adjust, redeem, reversal)');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'loyalty.adjusted'), 1, 'adjustments audited');
+end $$;
+
+-- refund of a completed bill takes earned points back
+select set_config('app.transition_reason', 'test', false);
+update public.orders set status = 'refunded' where idempotency_key = 'promo-key-000000000000001';
+do $$ begin
+  perform tst.eq(tst.points('+919811100001'), 100, 'refund takes the earned points back');
+  perform tst.eq((select total_orders from public.customers where phone = '+919811100001' and tenant_id = '00000000-0000-0000-0000-00000000000a'), 0, 'refund removes the visit');
+end $$;
+
 \echo 'tenant suite: OK'

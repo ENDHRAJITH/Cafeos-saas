@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertCircle, Banknote, CheckCircle2, CreditCard, Plus, Printer, Search, Smartphone, Trash2, X } from "lucide-react";
+import { AlertCircle, Banknote, CheckCircle2, CreditCard, Gift, Plus, Printer, Search, Smartphone, Tag, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FoodTypeMark } from "@/components/food-type-mark";
 import { ItemSheet, Sheet, Stepper } from "@/components/ordering/item-sheet";
@@ -11,7 +11,9 @@ import { priceCart, type CartLineInput, type CartSettings } from "@/domain/order
 import type { MenuCategory, MenuProduct } from "@/domain/ordering/menu";
 import { cashChange, checkTender, remaining, type TenderMethod } from "@/domain/payments/tender";
 import { cn } from "@/lib/utils";
-import { createPosOrder, type PosResult } from "./actions";
+import { createPosOrder, quotePosBill, type PosQuote, type PosResult } from "./actions";
+import { maxRedeemablePoints, offerSummary, pointsEarned, pointsValue } from "@/domain/promotions/promotions";
+import { normalisePhone } from "@/lib/validation/ordering";
 
 type Line = CartLineInput & { uid: string };
 type OrderType = "dine_in" | "takeaway" | "counter";
@@ -50,7 +52,37 @@ export function PosApp(props: Props) {
   const [done, setDone] = useState<{ orderId: string; orderNumber: number; paid: boolean; change: number | null } | null>(null);
   const [pending, start] = useTransition();
 
-  const priced = useMemo(() => (lines.length ? priceCart(products, lines, settings) : null), [lines, products, settings]);
+  const [codeInput, setCodeInput] = useState("");
+  const [appliedCode, setAppliedCode] = useState("");
+  const [usePoints, setUsePoints] = useState(false);
+  const [quote, setQuote] = useState<{ key: string; data: PosQuote } | null>(null);
+
+  const base = useMemo(() => (lines.length ? priceCart(products, lines, settings) : null), [lines, products, settings]);
+  // Offer / coupon and the customer's points come from the server for this bill and mobile number.
+  const phoneNorm = normalisePhone(customerPhone);
+  const phoneOk = phoneNorm && phoneNorm !== "invalid" ? phoneNorm : "";
+  const quoteKey = base?.ok ? `${lines.map((l) => `${l.productId}:${l.variantId}:${l.addonIds.join(",")}:${l.quantity}`).join("|")}#${base.pricing.subtotal}#${appliedCode}#${phoneOk}` : "";
+  useEffect(() => {
+    if (!quoteKey) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      const data = await quotePosBill(slug, {
+        branchId, couponCode: appliedCode, customerPhone: phoneOk,
+        lines: lines.map((l) => ({ productId: l.productId, variantId: l.variantId, addonIds: l.addonIds, quantity: l.quantity, notes: l.notes })),
+      }).catch((): PosQuote => ({ ok: false, message: "Couldn't check offers right now." }));
+      if (live) setQuote({ key: quoteKey, data });
+    }, 350);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- quoteKey captures the bill, code and phone
+  }, [quoteKey]);
+  const q = quote && quote.key === quoteKey && quote.data.ok ? quote.data.quote : null;
+  const quoting = Boolean(quoteKey) && quote?.key !== quoteKey;
+  const couponDiscount = q?.coupon?.discountMinor ?? 0;
+  const maxPoints = q?.customer && q.loyalty && base?.ok
+    ? maxRedeemablePoints(q.loyalty, q.customer.pointsBalance, base.pricing.subtotal, couponDiscount) : 0;
+  const redeemPoints = usePoints ? maxPoints : 0;
+  const loyaltyDiscount = q?.loyalty ? pointsValue(q.loyalty, redeemPoints) : 0;
+  const priced = lines.length ? priceCart(products, lines, settings, { couponDiscount, loyaltyDiscount }) : null;
   const total = priced?.ok ? priced.pricing.total : 0;
 
   function edit(update: (cur: Line[]) => Line[]) {
@@ -75,7 +107,7 @@ export function PosApp(props: Props) {
     edit((cur) => (qty <= 0 ? cur.filter((l) => l.uid !== uid) : cur.map((l) => (l.uid === uid ? { ...l, quantity: Math.min(50, qty) } : l))));
   }
   function reset() {
-    setLines([]); setCustomerName(""); setCustomerPhone(""); setWaConsent(false); setNotes(""); setTableId(""); setKey(newKey()); setResult(null);
+    setLines([]); setCustomerName(""); setCustomerPhone(""); setWaConsent(false); setNotes(""); setCodeInput(""); setAppliedCode(""); setUsePoints(false); setTableId(""); setKey(newKey()); setResult(null);
   }
 
   function submit(payments: { method: TenderMethod; amountMinor: number }[], change: number | null) {
@@ -84,6 +116,7 @@ export function PosApp(props: Props) {
         branchId, idempotencyKey: key, expectedTotal: total, orderType, tableId: orderType === "dine_in" && tableId ? tableId : null,
         lines: lines.map((l) => ({ productId: l.productId, variantId: l.variantId, addonIds: l.addonIds, quantity: l.quantity, notes: l.notes })), customerName, customerPhone, notes, payments,
         whatsappConsent: waConsent && customerPhone.trim() !== "",
+        couponCode: appliedCode, redeemPoints,
       });
       setResult(r);
       if (r.ok) {
@@ -97,11 +130,11 @@ export function PosApp(props: Props) {
     });
   }
 
-  const q = query.trim().toLowerCase();
+  const needle = query.trim().toLowerCase();
   const shown = categories
     .filter((c) => category === "all" || c.id === category)
     .flatMap((c) => c.products)
-    .filter((p) => !q || p.name.toLowerCase().includes(q));
+    .filter((p) => !needle || p.name.toLowerCase().includes(needle));
   const problemFor = (productId: string) => (result && !result.ok ? result.problems?.find((x) => x.productId === productId)?.message : undefined);
 
   return (
@@ -211,17 +244,45 @@ export function PosApp(props: Props) {
           )}
           {lines.length > 0 && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-brand-700">Customer and note (optional)</summary>
+              <summary className="cursor-pointer text-brand-700">Customer, points, coupon and note</summary>
               <div className="mt-2 space-y-2">
                 <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={60} placeholder="Customer name" aria-label="Customer name"
                   className="h-9 w-full rounded-md border border-ink-100 px-2" />
                 <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={20} inputMode="tel" placeholder="Mobile number" aria-label="Mobile number"
                   className="h-9 w-full rounded-md border border-ink-100 px-2" />
+                {q?.customer && (
+                  <div className="rounded-md bg-cream-100 p-2 text-xs text-ink-700" aria-label="Customer">
+                    <p className="font-medium text-ink-900">{q.customer.name ?? "Customer"} · {q.customer.totalOrders} visit{q.customer.totalOrders === 1 ? "" : "s"} · {money(q.customer.totalSpentMinor)} spent</p>
+                    {q.loyalty && <p className="mt-0.5 flex items-center gap-1"><Gift className="size-3.5" aria-hidden />{q.customer.pointsBalance} points</p>}
+                    {q.loyalty && maxPoints > 0 && (
+                      <label className="mt-1 flex items-center gap-2">
+                        <input type="checkbox" checked={usePoints} onChange={(e) => setUsePoints(e.target.checked)} />
+                        Use {maxPoints} points (− {money(pointsValue(q.loyalty, maxPoints))})
+                      </label>
+                    )}
+                    {q.loyalty && maxPoints === 0 && q.customer.pointsBalance > 0 && (
+                      <p className="mt-0.5 text-ink-500">Needs at least {q.loyalty.minRedeemPoints} points to use.</p>
+                    )}
+                  </div>
+                )}
+                {phoneOk && !q?.customer && !quoting && <p className="text-xs text-ink-500">New customer: will be saved with this bill.</p>}
                 {customerPhone.trim() !== "" && (
                   <label className="flex items-start gap-2 text-xs text-ink-700">
                     <input type="checkbox" checked={waConsent} onChange={(e) => setWaConsent(e.target.checked)} className="mt-0.5" />
                     <span>Customer agreed to get WhatsApp updates about this order (ask them first)</span>
                   </label>
+                )}
+                <div className="flex gap-2">
+                  <input value={codeInput} onChange={(e) => setCodeInput(e.target.value.toUpperCase())} maxLength={32} placeholder="Coupon code" aria-label="Coupon code"
+                    className="h-9 min-w-0 flex-1 rounded-md border border-ink-100 px-2 uppercase" />
+                  {appliedCode && appliedCode === codeInput.trim()
+                    ? <Button size="sm" variant="secondary" onClick={() => { setAppliedCode(""); setCodeInput(""); }}>Remove</Button>
+                    : <Button size="sm" variant="secondary" disabled={codeInput.trim().length < 3} onClick={() => setAppliedCode(codeInput.trim())}>Apply</Button>}
+                </div>
+                {appliedCode && quote?.key === quoteKey && (
+                  <p role="status" className={quote.data.ok && !quote.data.codeMessage ? "text-xs text-brand-700" : "text-xs text-danger-600"}>
+                    {!quote.data.ok ? quote.data.message : quote.data.codeMessage ?? `Code ${appliedCode} applied.`}
+                  </p>
                 )}
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} rows={2} placeholder="Note for the kitchen" aria-label="Note for the kitchen"
                   className="w-full rounded-md border border-ink-100 px-2 py-1" />
@@ -231,9 +292,22 @@ export function PosApp(props: Props) {
         </div>
 
         <div className="space-y-2 border-t border-ink-100 p-3">
+          {q && q.offers.length > 0 && !q.coupon && (
+            <p className="flex items-start gap-1 text-xs text-ink-500"><Tag className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              Offers: {q.offers.map((o) => `${o.name} (${offerSummary(o, currency)}${o.needsPhone ? ", needs mobile" : ""})`).join(" · ")}</p>
+          )}
+          {priced?.ok && q?.customer && q.loyalty && (
+            <p className="text-xs text-brand-700">Earns about {pointsEarned(q.loyalty, total)} points when paid and completed.</p>
+          )}
           {priced?.ok && (
             <dl className="space-y-0.5 text-sm">
               <div className="flex justify-between"><dt className="text-ink-500">Subtotal</dt><dd>{money(priced.pricing.subtotal)}</dd></div>
+              {couponDiscount > 0 && q?.coupon && (
+                <div className="flex justify-between text-brand-700"><dt>{q.coupon.auto ? `Offer: ${q.coupon.name}` : `Code ${q.coupon.code}`}</dt><dd>− {money(couponDiscount)}</dd></div>
+              )}
+              {loyaltyDiscount > 0 && (
+                <div className="flex justify-between text-brand-700"><dt>{redeemPoints} points</dt><dd>− {money(loyaltyDiscount)}</dd></div>
+              )}
               {priced.pricing.tax > 0 && <div className="flex justify-between"><dt className="text-ink-500">{priced.pricing.taxInclusive ? "Tax (included)" : "Tax"}</dt><dd>{money(priced.pricing.tax)}</dd></div>}
               {priced.pricing.serviceCharge > 0 && <div className="flex justify-between"><dt className="text-ink-500">Service charge</dt><dd>{money(priced.pricing.serviceCharge)}</dd></div>}
               {priced.pricing.roundOff !== 0 && <div className="flex justify-between"><dt className="text-ink-500">Round off</dt><dd>{money(priced.pricing.roundOff)}</dd></div>}
@@ -245,10 +319,10 @@ export function PosApp(props: Props) {
             <p role="alert" className="flex gap-2 rounded-lg bg-danger-50 p-2 text-sm text-danger-700"><AlertCircle className="size-4 shrink-0" />{result.message}</p>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" disabled={!priced?.ok || pending || !props.canCreate} onClick={() => submit([], null)}>
+            <Button variant="secondary" disabled={!priced?.ok || pending || quoting || !props.canCreate} onClick={() => submit([], null)}>
               Kitchen · pay later
             </Button>
-            <Button disabled={!priced?.ok || pending || !props.canPay} onClick={() => { setResult(null); setSheet({ kind: "pay" }); }}>
+            <Button disabled={!priced?.ok || pending || quoting || !props.canPay} onClick={() => { setResult(null); setSheet({ kind: "pay" }); }}>
               Charge {priced?.ok ? money(total) : ""}
             </Button>
           </div>

@@ -7,7 +7,9 @@ import { requestMeta } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { loadStoreFront, resolveQr } from "@/lib/ordering/catalogue";
 import { priceCart } from "@/domain/ordering/cart";
-import { checkoutSchema, CONSENT_WORDING, type CheckoutInput } from "@/lib/validation/ordering";
+import { cartLinesSchema, checkoutSchema, CONSENT_WORDING, couponCodeField, phoneField, type CheckoutInput } from "@/lib/validation/ordering";
+import { quotePromotions } from "@/lib/promotions/quote";
+import { couponProblemMessage, promotionErrorMessage, type OfferInfo } from "@/domain/promotions/promotions";
 
 export type CheckoutResult =
   | { ok: true; orderUrl: string }
@@ -56,8 +58,15 @@ export async function placeQrOrder(slug: string, token: string, input: CheckoutI
     if (!store.acceptsOrders) return fail("We're not taking orders from QR codes at the moment. Please order with our staff.");
     if (!store.menu.open) return fail("We're closed right now, so we can't take your order.");
 
-    const priced = priceCart(store.menu.products, v.lines, store.settings);
-    if (!priced.ok) return fail("Some items in your cart need attention.", { problems: priced.problems.map(({ productId, message }) => ({ productId, message })) });
+    const base = priceCart(store.menu.products, v.lines, store.settings);
+    if (!base.ok) return fail("Some items in your cart need attention.", { problems: base.problems.map(({ productId, message }) => ({ productId, message })) });
+    // Coupon / offer decided by the database for this subtotal and phone (re-checked when the order is written).
+    const quote = await quotePromotions(r.db, {
+      tenantId: r.tenant.id, branchId: r.qr.branchId, channel: "qr", subtotal: base.pricing.subtotal, code: v.couponCode, phone: v.customerPhone,
+    });
+    if (v.couponCode && quote.codeProblem) return fail(couponProblemMessage(quote.codeProblem) ?? "That code can't be used.", { fieldErrors: { couponCode: couponProblemMessage(quote.codeProblem) ?? "" } });
+    const priced = quote.coupon ? priceCart(store.menu.products, v.lines, store.settings, { couponDiscount: quote.coupon.discountMinor }) : base;
+    if (!priced.ok) return fail("Some items in your cart need attention.");
     const p = priced.pricing;
     if (p.total !== v.expectedTotal) {
       return fail("Prices have changed since you opened the menu. Please check your order total.", { newTotal: p.total });
@@ -84,12 +93,14 @@ export async function placeQrOrder(slug: string, token: string, input: CheckoutI
       },
     };
 
-    const { data, error } = await r.db.rpc("create_qr_order", {
+    const { data, error } = await r.db.rpc("create_qr_order_v2", {
       p_tenant: r.tenant.id, p_qr_token: token, p_idempotency_key: v.idempotencyKey,
-      p_order: order, p_items: items, p_consent: consent,
+      p_order: order, p_items: items, p_consent: consent, p_coupon: quote.coupon?.id ?? null,
     });
     if (error) {
       const hint = (error as { hint?: string }).hint;
+      const promo = promotionErrorMessage(hint);
+      if (promo) return fail(promo);
       if (hint === "product_unavailable") return fail("Something in your cart just sold out. Please check your cart.");
       if (hint === "not_accepting" || hint === "qr_inactive" || hint === "tenant_inactive") {
         return fail("Ordering from this QR code isn't available right now. Please ask a member of staff.");
@@ -103,5 +114,47 @@ export async function placeQrOrder(slug: string, token: string, input: CheckoutI
     unstable_rethrow(err);
     console.error(JSON.stringify({ level: "error", msg: "placeQrOrder crashed", error: String(err) }));
     return fail("We couldn't place your order. Please try again.", { retryable: true });
+  }
+}
+
+export type QuoteResult =
+  | { ok: true; subtotal: number; couponDiscount: number; coupon: { name: string; code: string; auto: boolean } | null;
+      codeMessage: string | null; offers: OfferInfo[] }
+  | { ok: false; message: string };
+
+const quoteSchema = z.object({ lines: cartLinesSchema, couponCode: couponCodeField, customerPhone: phoneField });
+
+/**
+ * Checkout preview: which offer applies or whether a typed code works, for the
+ * current cart. The cart is priced from the menu here; only identifiers are trusted.
+ */
+export async function quoteQrCheckout(slug: string, token: string, input: z.input<typeof quoteSchema>): Promise<QuoteResult> {
+  try {
+    const parsed = quoteSchema.safeParse(input);
+    if (!parsed.success) {
+      const msg = parsed.error.issues.find((i) => i.path[0] === "couponCode")?.message;
+      return { ok: false, message: msg ?? "Please check your cart." };
+    }
+    const v = parsed.data;
+    const { ip } = await requestMeta();
+    // Limits guessing coupon codes.
+    if (!(await rateLimit(`qr-quote:ip:${ip ?? "unknown"}`, 40, 600))) return { ok: false, message: "Too many tries. Please wait a few minutes." };
+    const r = await resolveQr(slug, token);
+    if (r.kind !== "ok") return { ok: false, message: "Ordering from this QR code isn't available right now." };
+    const store = await loadStoreFront(r.db, r.tenant.id, r.qr);
+    const base = priceCart(store.menu.products, v.lines, store.settings);
+    if (!base.ok) return { ok: false, message: "Some items in your cart need attention." };
+    const q = await quotePromotions(r.db, {
+      tenantId: r.tenant.id, branchId: r.qr.branchId, channel: "qr", subtotal: base.pricing.subtotal, code: v.couponCode, phone: v.customerPhone,
+    });
+    return {
+      ok: true, subtotal: base.pricing.subtotal, couponDiscount: q.coupon?.discountMinor ?? 0,
+      coupon: q.coupon ? { name: q.coupon.name, code: q.coupon.auto ? "" : q.coupon.code, auto: q.coupon.auto } : null,
+      codeMessage: v.couponCode ? couponProblemMessage(q.codeProblem, store.currency) : null, offers: q.offers,
+    };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error(JSON.stringify({ level: "error", msg: "quoteQrCheckout failed", error: String(err) }));
+    return { ok: false, message: "Couldn't check offers right now." };
   }
 }

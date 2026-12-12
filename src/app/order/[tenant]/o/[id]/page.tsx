@@ -34,6 +34,7 @@ type OrderRow = {
   id: string; order_number: number; status: string; payment_status: string; order_type: string;
   customer_name: string | null; idempotency_key: string; placed_at: string; total_minor: number; subtotal_minor: number;
   tax_minor: number; tax_inclusive: boolean; service_charge_minor: number; currency: string; cancel_reason: string | null;
+  discount_minor: number; customer_id: string | null; coupons: { name: string } | null;
   branches: { name: string } | null; restaurant_tables: { label: string } | null;
   qr_codes: { token: string; is_active: boolean } | null;
   order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; line_subtotal_minor: number;
@@ -67,7 +68,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const db = await dataPlaneAdmin(tenant.dataPlane);
   const { data: o } = await db.from("orders")
     .select(`id, order_number, status, payment_status, order_type, customer_name, idempotency_key, placed_at, total_minor, subtotal_minor,
-      tax_minor, tax_inclusive, service_charge_minor, currency, cancel_reason,
+      tax_minor, tax_inclusive, service_charge_minor, currency, cancel_reason, discount_minor, customer_id, coupons ( name ),
       branches ( name ), restaurant_tables ( label ), qr_codes ( token, is_active ),
       order_items ( id, product_name, variant_name, quantity, line_subtotal_minor, notes, order_item_addons ( addon_name ) )`)
     .eq("tenant_id", tenant.id).eq("id", id).eq("source", "qr").maybeSingle<OrderRow>();
@@ -87,6 +88,15 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
       const uri = buildUpiUri({ vpa: ps.upi_vpa, payeeName: payee, amountMinor: o.total_minor, note: `Order ${o.order_number} ${tenant.displayName}` });
       upi = { uri, svg: await qrSvg(uri), vpa: ps.upi_vpa, payee };
     }
+  }
+  // Loyalty: points earned on this order, and the balance (this page is reachable only with the order's secret key).
+  let points: { earned: number; balance: number } | null = null;
+  if (o.customer_id && o.status === "completed") {
+    const [{ data: earn }, { data: acct }] = await Promise.all([
+      db.from("loyalty_transactions").select("points").eq("tenant_id", tenant.id).eq("source_key", `order:${o.id}:earn`).maybeSingle<{ points: number }>(),
+      db.from("loyalty_accounts").select("points_balance").eq("tenant_id", tenant.id).eq("customer_id", o.customer_id).maybeSingle<{ points_balance: number }>(),
+    ]);
+    if (earn) points = { earned: earn.points, balance: acct?.points_balance ?? earn.points };
   }
   const where = o.restaurant_tables ? `Table ${o.restaurant_tables.label}` : o.order_type === "takeaway" ? "Takeaway" : "Counter";
 
@@ -152,6 +162,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
             ))}
           </ul>
           <dl className="mt-2 space-y-1 border-t border-ink-100 pt-2 text-sm">
+            {o.discount_minor > 0 && <div className="flex justify-between text-brand-700"><dt>{o.coupons ? `Offer: ${o.coupons.name}` : "Discount"}</dt><dd>− {money(o.discount_minor)}</dd></div>}
             {o.tax_minor > 0 && <div className="flex justify-between"><dt className="text-ink-500">{o.tax_inclusive ? "Taxes (included)" : "Taxes"}</dt><dd>{money(o.tax_minor)}</dd></div>}
             {o.service_charge_minor > 0 && <div className="flex justify-between"><dt className="text-ink-500">Service charge</dt><dd>{money(o.service_charge_minor)}</dd></div>}
             <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{money(o.total_minor)}</dd></div>
@@ -163,6 +174,12 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
               : upi ? "Not paid yet." : "Not paid yet: please pay at the counter or to our staff."}
           </p>
         </section>
+
+        {points && (
+          <section className="rounded-card bg-brand-50 p-4 text-sm text-brand-800 shadow-card">
+            You earned <b>{points.earned} points</b> on this order. Your balance: <b>{points.balance} points</b>. Use them at the counter next time.
+          </section>
+        )}
 
         {o.payment_status === "pending" && !cancelled && (
           <section className="rounded-card bg-white p-5 shadow-card" aria-live="polite">

@@ -134,6 +134,18 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   Whether a message goes out is decided in `queue_order_notification`: gateway mode, update switched on, phone,
   latest `whatsapp`/`transactional` consent granted, event less than 2 hours old. Every decision is a
   `notification_logs` row, unique per order + event, so retries never send twice.
+- **Offers, coupons and points (Phase 7)**: `coupons` gained `auto_apply` (automatic offers), `channels`
+  (`qr`/`pos`), `first_order_only`, `valid_days`, `valid_from`/`valid_to` (local time window, may wrap midnight) and
+  `description`; `orders` gained `coupon_discount_minor` and `loyalty_discount_minor`. `app.coupon_problem` is the
+  single rule for whether a coupon applies (active, dates, branch, channel, day/time in the branch's timezone,
+  minimum bill, total and per-customer limits, first order, phone needed). `app.apply_promotions` runs inside
+  `create_qr_order_v2` / `create_pos_order_v2`: it locks the coupon, re-checks it, writes `coupon_redemptions` and the
+  redeem ledger row (`order:<id>:redeem`), and points are POS-only, capped by `loyalty_settings`. A deferred
+  constraint trigger requires `discount_minor = coupon_discount_minor + loyalty_discount_minor`.
+  `app.orders_loyalty_hook` earns `floor(total × rate)` points when an order is completed and paid
+  (`order:<id>:earn`) and updates the customer's visits/spend; cancel/refund reverses the redemption, returns used
+  points and takes earned points back (never below 0). `adjust_loyalty_points` is the only staff write to the
+  ledger from the app. No new tables (still 77).
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema

@@ -30,6 +30,7 @@ export type PricingInput = {
   deliveryCharge: Minor;
   coupon?: Coupon | null;
   manualDiscount?: Minor;      // POS discount (permission-checked by the caller)
+  loyaltyDiscount?: Minor;     // value of loyalty points redeemed (validated by the caller and the database)
   roundToRupee?: boolean;
 };
 
@@ -84,6 +85,10 @@ export function priceOrder(input: PricingInput): PricingResult {
     discount += c.amount;
     couponApplied = c.amount > 0;
     couponRejectedReason = c.reason;
+  }
+  if (input.loyaltyDiscount !== undefined && input.loyaltyDiscount !== 0) {
+    if (!Number.isSafeInteger(input.loyaltyDiscount) || input.loyaltyDiscount < 0) throw new PricingError("invalid points discount");
+    discount += input.loyaltyDiscount;
   }
   if (input.manualDiscount !== undefined && input.manualDiscount !== 0) {
     if (!Number.isSafeInteger(input.manualDiscount) || input.manualDiscount < 0) throw new PricingError("invalid discount");

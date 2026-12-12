@@ -16,7 +16,8 @@ export default function ReceiptPage({ params }: PageProps<"/t/[tenant]/orders/[i
 type Order = {
   id: string; branch_id: string; order_number: number; business_date: string; placed_at: string; order_type: string; source: string;
   status: string; payment_status: string; customer_name: string | null; currency: string;
-  subtotal_minor: number; tax_minor: number; tax_inclusive: boolean; service_charge_minor: number; round_off_minor: number; total_minor: number;
+  subtotal_minor: number; coupon_discount_minor: number; loyalty_discount_minor: number; loyalty_points_redeemed: number;
+  coupons: { name: string; code: string; auto_apply: boolean } | null; tax_minor: number; tax_inclusive: boolean; service_charge_minor: number; round_off_minor: number; total_minor: number;
   restaurant_tables: { label: string } | null;
   order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price_minor: number;
     addons_total_minor: number; line_subtotal_minor: number; tax_rate_bps: number; tax_minor: number;
@@ -33,7 +34,8 @@ async function Receipt({ params }: { params: PageProps<"/t/[tenant]/orders/[id]/
   // RLS (orders.view + branch access) decides whether this staff member can see the bill.
   const { data: o } = await ctx.db.from("orders")
     .select(`id, branch_id, order_number, business_date, placed_at, order_type, source, status, payment_status, customer_name, currency,
-      subtotal_minor, tax_minor, tax_inclusive, service_charge_minor, round_off_minor, total_minor, restaurant_tables ( label ),
+      subtotal_minor, coupon_discount_minor, loyalty_discount_minor, loyalty_points_redeemed, coupons ( name, code, auto_apply ),
+      tax_minor, tax_inclusive, service_charge_minor, round_off_minor, total_minor, restaurant_tables ( label ),
       order_items ( id, product_name, variant_name, quantity, unit_price_minor, addons_total_minor, line_subtotal_minor, tax_rate_bps, tax_minor,
         order_item_addons ( addon_name ) )`)
     .eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle<Order>();
@@ -102,6 +104,8 @@ async function Receipt({ params }: { params: PageProps<"/t/[tenant]/orders/[id]/
         <hr className="my-2 border-dashed border-black" />
         <dl className="space-y-0.5">
           <Row label="Subtotal" value={money(o.subtotal_minor)} />
+          {o.coupon_discount_minor > 0 && <Row label={o.coupons?.auto_apply ? `Offer: ${o.coupons.name}` : `Coupon ${o.coupons?.code ?? ""}`} value={`-${money(o.coupon_discount_minor)}`} />}
+          {o.loyalty_discount_minor > 0 && <Row label={`Points used (${o.loyalty_points_redeemed})`} value={`-${money(o.loyalty_discount_minor)}`} />}
           {taxLines.map((t) => <Row key={t.label} label={`${t.label}${o.tax_inclusive ? " (incl.)" : ""}`} value={money(t.amount)} />)}
           {o.service_charge_minor > 0 && <Row label="Service charge" value={money(o.service_charge_minor)} />}
           {o.round_off_minor !== 0 && <Row label="Round off" value={money(o.round_off_minor)} />}

@@ -197,7 +197,58 @@ Verified with unit tests, the SQL suite (224 checks), a production build and a b
   scheduler (or a Pro plan) is needed to retry failed messages every minute.
 - Secret key rotation (re-encrypt with a new `SECRETS_KEY_VERSION`) is not automated.
 
-## Phase 7: CRM, loyalty, coupons, reservations, feedback
+## Phase 7: offers, coupons, loyalty points, customers (CRM)
+
+Customers are tracked by mobile number. Every QR or POS order with a number is linked to one customer record per
+business; visits, spend and points build up from completed, paid orders.
+
+- **Offers** (`/offers`, `loyalty.manage`) apply by themselves: e.g. "Tea time ₹10 off on ₹50+", happy hour by day and
+  time window, first-order offers, QR-only or POS-only, per branch.
+- **Coupon codes** (`CHAI20`) are typed by the customer at QR checkout or by the cashier at the POS. Percent or flat,
+  max discount, minimum bill, start/end dates, days, time window (can pass midnight), total and per-customer limits.
+  One offer or code per bill: a typed code replaces the automatic offer; otherwise the biggest offer wins.
+- **Loyalty points** (`/settings/loyalty`): points per ₹100, value of a point, minimum to use, maximum share of a bill.
+  Earned when an order is completed **and** paid; used at the POS after the cashier looks up the mobile number.
+  QR customers see points earned on their order page but can't spend points online, so typing someone else's number
+  can't spend their points.
+- **Customers** (`/customers`, `customers.view`): search by mobile number (any part, with or without +91/spaces) or
+  name, sort by last order / visits / spend; detail page with points balance, full points history, order history with
+  receipt links, offers used, WhatsApp consent, notes (`customers.manage`) and manual add/remove of points with a
+  reason (`loyalty.manage`, audited).
+
+The database decides every discount: `quote_promotions` (shown to the customer/cashier) and again `apply_promotions`
+inside the order transaction, with the coupon row locked. A deferred trigger refuses any order whose discount is not
+exactly coupon + points. Cancel returns used points and frees the coupon use; refund takes earned points back.
+
+Verified with unit tests (112), the SQL suite (260 checks) and a browser run against the local stack: owner saved
+loyalty rules and created a code and an automatic offer (duplicate code refused); QR customer saw the offer, a wrong
+code was refused, `CHAI20` took ₹16 off a ₹80 cart and the DB stored the same amounts; after payment + completion the
+customer earned 3 points and saw them on the order page; owner searched the customer by the last 8 digits, removing
+999 points was refused, +100 bonus and a note were saved; cashier looked up the number at the POS, saw 103 points,
+applied `CHAI20` (capped at ₹50) and 103 points on a ₹360 bill, receipt shows both; cashier has no Offers/Loyalty
+pages and no adjust/note forms. 0 browser errors.
+
+| Area | Status | Notes |
+|---|---|---|
+| Offers & coupons page | Done | Create/edit/switch off/delete (delete only if never used); generated `AUTO-…` codes for offers |
+| QR checkout offers + code | Done | Debounced server quote, offer list, code box with reasons ("min ₹300", "already used"…), rate-limited |
+| POS phone lookup, code, points | Done | Customer card (visits, spend, points), "Use N points" capped by the rules |
+| Loyalty rules page | Done | With a worked example |
+| Earn / reverse points | Done | DB trigger on completed+paid / cancelled / refunded; idempotent ledger keys |
+| Customers list + detail | Done | Search, stats, orders, points history, notes, manual points |
+| Receipts / order page | Done | Offer/coupon and points rows; points earned shown to QR customers |
+| Points expiry, tiers, referral, birthday points | **Not started** | Tables `membership_tiers`, ledger kinds `expire/referral/birthday` exist |
+| Manual cashier discounts (`discounts.apply`) | **Not started** | |
+| Reservations, feedback | **Not started** | Tables exist |
+
+### Not done in Phase 7 (carried forward)
+
+- Points expiry, membership tiers, referral and birthday rewards.
+- Customers can't use points on QR orders (by design for now; needs OTP verification of the number).
+- Edit customer profile (name/email/birthday), merge duplicates, delete/anonymise on request, CSV export.
+- Withdraw WhatsApp consent from the customer page; marketing campaigns to customers.
+- Offers on specific items/categories ("buy 1 get 1") — current offers work on the bill subtotal.
+- Reservations and feedback screens.
 
 ## Phase 8: inventory, recipes, suppliers, purchasing, expenses (UI)
 

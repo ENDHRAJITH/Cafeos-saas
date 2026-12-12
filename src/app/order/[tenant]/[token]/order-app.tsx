@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Clock, Search, ShoppingBag, Trash2 } from "lucide-react";
+import { AlertCircle, Clock, Search, ShoppingBag, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FoodTypeMark } from "@/components/food-type-mark";
 import { formatMoney } from "@/domain/money";
 import { priceCart, type CartLineInput, type CartSettings } from "@/domain/ordering/cart";
 import type { MenuProduct } from "@/domain/ordering/menu";
 import { cn } from "@/lib/utils";
-import { CONSENT_WORDING } from "@/lib/validation/ordering";
-import { placeQrOrder, type CheckoutResult } from "./actions";
+import { CONSENT_WORDING, normalisePhone } from "@/lib/validation/ordering";
+import { placeQrOrder, quoteQrCheckout, type CheckoutResult, type QuoteResult } from "./actions";
+import { offerSummary } from "@/domain/promotions/promotions";
 import { ItemSheet, Sheet, Stepper } from "@/components/ordering/item-sheet";
 
 export type ClientProduct = MenuProduct & { imageUrl: string | null };
@@ -239,8 +240,31 @@ function CartSheet(props: Props & {
   const [offers, setOffers] = useState(false);
   const [result, setResult] = useState<Extract<CheckoutResult, { ok: false }> | null>(null);
   const [pending, start] = useTransition();
+  const [codeInput, setCodeInput] = useState("");
+  const [appliedCode, setAppliedCode] = useState("");
+  const [quote, setQuote] = useState<{ key: string; data: QuoteResult } | null>(null);
 
-  const priced = lines.length ? priceCart(products, lines, settings) : null;
+  // Offers and coupon codes are decided on the server for this cart; the total shown uses that discount.
+  const base = lines.length ? priceCart(products, lines, settings) : null;
+  const phoneForQuote = normalisePhone(phone);
+  const cartKey = lines.map((l) => `${l.productId}:${l.variantId}:${l.addonIds.join(",")}:${l.quantity}`).join("|");
+  const quoteKey = base?.ok ? `${cartKey}#${base.pricing.subtotal}#${appliedCode}#${phoneForQuote && phoneForQuote !== "invalid" ? phoneForQuote : ""}` : "";
+  useEffect(() => {
+    if (!quoteKey) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      const data = await quoteQrCheckout(props.slug, props.token, {
+        lines: lines.map(({ productId, variantId, addonIds, quantity, notes }) => ({ productId, variantId, addonIds, quantity, notes: notes ?? null })),
+        couponCode: appliedCode, customerPhone: phoneForQuote && phoneForQuote !== "invalid" ? phoneForQuote : "",
+      }).catch((): QuoteResult => ({ ok: false, message: "Couldn't check offers right now." }));
+      if (live) setQuote({ key: quoteKey, data });
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- quoteKey captures the cart, code and phone
+  }, [quoteKey]);
+  const q = quote && quote.key === quoteKey && quote.data.ok ? quote.data : null;
+  const quoting = Boolean(quoteKey) && quote?.key !== quoteKey;
+  const priced = base?.ok && q?.couponDiscount ? priceCart(products, lines, settings, { couponDiscount: q.couponDiscount }) : base;
   const problemFor = new Map((priced && !priced.ok ? priced.problems : []).map((pr) => [lines[pr.line]?.uid, pr.message]));
   const serverProblem = new Map((result?.problems ?? []).map((pr) => [pr.productId, pr.message]));
 
@@ -259,6 +283,7 @@ function CartSheet(props: Props & {
           idempotencyKey: key, expectedTotal: priced.pricing.total,
           lines: lines.map(({ productId, variantId, addonIds, quantity, notes }) => ({ productId, variantId, addonIds, quantity, notes: notes ?? null })),
           customerName: name, customerPhone: phone, notes: note, updatesConsent: updates, offersConsent: offers,
+          couponCode: appliedCode,
         });
       } catch {
         // Network failure: keep the key so a retry cannot create a second order.
@@ -275,7 +300,7 @@ function CartSheet(props: Props & {
   const fe = result?.fieldErrors ?? {};
   return (
     <Sheet title="Your order" onClose={props.onClose} footer={
-      <Button type="submit" form="checkout" size="lg" className="w-full" disabled={!props.canOrder || !priced?.ok || pending}>
+      <Button type="submit" form="checkout" size="lg" className="w-full" disabled={!props.canOrder || !priced?.ok || pending || quoting}>
         {!props.canOrder ? "Ordering is unavailable" : pending ? "Placing order…" : priced?.ok ? `Place order · ${money(priced.pricing.total)}` : "Check your cart"}
       </Button>
     }>
@@ -311,18 +336,50 @@ function CartSheet(props: Props & {
       {priced?.ok && (
         <dl className="mt-2 space-y-1 border-t border-ink-100 pt-3 text-sm">
           <Row label="Item total" value={money(priced.pricing.subtotal)} />
+          {priced.pricing.discount > 0 && q?.coupon && (
+            <Row label={q.coupon.auto ? `Offer: ${q.coupon.name}` : `Code ${q.coupon.code}`} value={`− ${money(priced.pricing.discount)}`} />
+          )}
           {priced.pricing.tax > 0 && <Row label={priced.pricing.taxInclusive ? "Taxes (included)" : "Taxes"} value={money(priced.pricing.tax)} />}
           {priced.pricing.serviceCharge > 0 && <Row label="Service charge" value={money(priced.pricing.serviceCharge)} />}
           <Row label="To pay" value={money(priced.pricing.total)} strong />
         </dl>
       )}
 
+      {q && q.offers.length > 0 && (
+        <ul className="mt-3 space-y-1 rounded-lg bg-brand-50 p-3 text-sm text-brand-800" aria-label="Offers">
+          {q.offers.map((o) => (
+            <li key={o.name} className="flex gap-2"><Tag className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span><b>{o.name}</b> · {offerSummary(o)}{o.firstOrderOnly ? " · first order" : ""}{o.needsPhone ? " · add your mobile number" : ""}
+                {o.description ? <span className="block text-xs text-brand-700">{o.description}</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3">
+        <label htmlFor="c-code" className="text-sm font-medium">Coupon code</label>
+        <div className="mt-1 flex gap-2">
+          <input id="c-code" value={codeInput} onChange={(e) => setCodeInput(e.target.value.toUpperCase())} maxLength={32} autoComplete="off"
+            placeholder="Have a code?" className="h-11 min-w-0 flex-1 rounded-lg border border-ink-100 px-3 uppercase outline-none focus:border-brand-600" />
+          {appliedCode && appliedCode === codeInput.trim() ? (
+            <Button type="button" variant="secondary" onClick={() => { setAppliedCode(""); setCodeInput(""); }}>Remove</Button>
+          ) : (
+            <Button type="button" variant="secondary" disabled={codeInput.trim().length < 3} onClick={() => setAppliedCode(codeInput.trim())}>Apply</Button>
+          )}
+        </div>
+        {appliedCode && quote?.key === quoteKey && (
+          <p role="status" className={quote.data.ok && !quote.data.codeMessage ? "mt-1 text-xs text-brand-700" : "mt-1 text-xs text-danger-600"}>
+            {!quote.data.ok ? quote.data.message : quote.data.codeMessage ?? `Code ${appliedCode} applied.`}
+          </p>
+        )}
+        {fe.couponCode && <p className="mt-1 text-xs text-danger-600">{fe.couponCode}</p>}
+      </div>
+
       <form id="checkout" onSubmit={submit} className="mt-5 space-y-4" noValidate>
         <Field id="c-name" label="Your name" error={fe.customerName}>
           <input id="c-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="given-name" required
             className="h-11 w-full rounded-lg border border-ink-100 px-3 outline-none focus:border-brand-600" />
         </Field>
-        <Field id="c-phone" label="Mobile number" hint="Optional. Needed only for WhatsApp updates." error={fe.customerPhone}>
+        <Field id="c-phone" label="Mobile number" hint="Optional. For WhatsApp updates and loyalty points." error={fe.customerPhone}>
           <input id="c-phone" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" autoComplete="tel"
             placeholder="98765 43210" className="h-11 w-full rounded-lg border border-ink-100 px-3 outline-none focus:border-brand-600" />
         </Field>

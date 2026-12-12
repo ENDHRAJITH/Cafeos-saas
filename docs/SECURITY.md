@@ -101,6 +101,19 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
 - The unofficial gateway is against WhatsApp's terms; the settings page warns about bans before it is used.
 - Phone numbers are masked in the message log.
 
+## Offers, coupons and points (Phase 7)
+
+- The browser never sends a discount. QR checkout and the POS send a code (and, at the POS, a number of points); the
+  server re-prices the cart, asks the database for the coupon amount, and the order transaction re-checks the coupon
+  with the row locked. An order whose discount isn't exactly coupon + points is refused at commit.
+- Points can only be spent at the POS by staff (`pos.use`), never on the public QR page, because a mobile number is
+  not proof of identity. The QR page only shows points *earned* on that order (order id + secret checkout key).
+- Coupon quotes on the public QR page are rate-limited (40 per 10 minutes per IP) and only say why a code can't be
+  used, not which codes exist. Automatic offers get random `AUTO-…` codes that can't be typed.
+- Manual point changes need `loyalty.manage` and a reason, are checked again inside `adjust_loyalty_points` and are
+  audit-logged. Cashiers can look customers up (`customers.view`) but can't change points, offers or notes.
+- Customer search input is reduced to digits/letters before it reaches the PostgREST filter.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

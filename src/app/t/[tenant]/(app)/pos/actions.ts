@@ -9,7 +9,9 @@ import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
 import { loadBranchCatalogue } from "@/lib/ordering/catalogue";
 import { priceCart } from "@/domain/ordering/cart";
 import { checkTender } from "@/domain/payments/tender";
-import { posOrderSchema, type PosOrderInput } from "@/lib/validation/ordering";
+import { cartLinesSchema, couponCodeField, phoneField, posOrderSchema, type PosOrderInput } from "@/lib/validation/ordering";
+import { quotePromotions, type PromoQuote } from "@/lib/promotions/quote";
+import { couponProblemMessage, maxRedeemablePoints, pointsValue, promotionErrorMessage } from "@/domain/promotions/promotions";
 import { notifyAfterOrderChange } from "@/lib/whatsapp/worker";
 
 export type PosResult =
@@ -48,8 +50,24 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
     // Service role only after the checks above, and scoped to this tenant + branch.
     const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
     const cat = await loadBranchCatalogue(admin, ctx.tenant.id, branch.id, branch.timezone);
-    const priced = priceCart(cat.menu.products, v.lines, cat.settings);
-    if (!priced.ok) return fail("Some items need attention.", { problems: priced.problems.map(({ productId, message }) => ({ productId, message })) });
+    const base = priceCart(cat.menu.products, v.lines, cat.settings);
+    if (!base.ok) return fail("Some items need attention.", { problems: base.problems.map(({ productId, message }) => ({ productId, message })) });
+    // Coupon / offer and points: decided again here (and once more in the database).
+    const quote = await quotePromotions(admin, {
+      tenantId: ctx.tenant.id, branchId: branch.id, channel: "pos", subtotal: base.pricing.subtotal, code: v.couponCode, phone: v.customerPhone,
+    });
+    if (v.couponCode && quote.codeProblem) return fail(couponProblemMessage(quote.codeProblem, cat.currency) ?? "That code can't be used.");
+    const couponDiscount = quote.coupon?.discountMinor ?? 0;
+    let loyaltyDiscount = 0;
+    if (v.redeemPoints > 0) {
+      if (!quote.customer || !quote.loyalty) return fail("Points can't be used for this customer.");
+      const max = maxRedeemablePoints(quote.loyalty, quote.customer.pointsBalance, base.pricing.subtotal, couponDiscount);
+      if (v.redeemPoints > max) return fail(`At most ${max} points can be used on this bill.`);
+      loyaltyDiscount = pointsValue(quote.loyalty, v.redeemPoints);
+    }
+    const priced = couponDiscount || loyaltyDiscount
+      ? priceCart(cat.menu.products, v.lines, cat.settings, { couponDiscount, loyaltyDiscount }) : base;
+    if (!priced.ok) return fail("Some items need attention.");
     const p = priced.pricing;
     if (p.total !== v.expectedTotal) return fail("Prices have changed. Please check the new total.", { newTotal: p.total });
     if (v.payments.length > 0) {
@@ -60,7 +78,7 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
     const order = {
       order_type: v.orderType, table_id: v.tableId,
       subtotal_minor: p.subtotal, tax_minor: p.tax, tax_inclusive: p.taxInclusive,
-      service_charge_minor: p.serviceCharge, round_off_minor: p.roundOff, total_minor: p.total,
+      service_charge_minor: p.serviceCharge, round_off_minor: p.roundOff, total_minor: p.total, discount_minor: p.discount,
       customer_name: v.customerName || null, customer_phone: v.customerPhone, notes: v.notes || null,
       // The cashier ticked "customer agreed to WhatsApp updates" (recorded in the consent ledger).
       whatsapp_consent: Boolean(v.whatsappConsent && v.customerPhone),
@@ -76,7 +94,7 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
 
     const { data, error } = await admin.rpc("create_pos_order_v2", {
       p_tenant: ctx.tenant.id, p_actor: ctx.userId, p_branch: branch.id, p_idempotency_key: v.idempotencyKey,
-      p_order: order, p_items: items, p_payments: payments,
+      p_order: order, p_items: items, p_payments: payments, p_coupon: quote.coupon?.id ?? null, p_points: v.redeemPoints,
     });
     if (error) {
       const hint = (error as { hint?: string }).hint;
@@ -84,6 +102,8 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
       if (hint === "product_unavailable") return fail("Something on the bill just sold out. Please check the items.");
       if (hint === "table_invalid") return fail("That table isn't available in this branch.");
       if (hint === "payment_mismatch") return fail("The payments must add up to the bill total.");
+      const promo = promotionErrorMessage(hint);
+      if (promo) return fail(promo);
       console.error(JSON.stringify({ level: "error", msg: "create_pos_order failed", tenant: ctx.tenant.id, code: error.code }));
       return fail("The bill could not be saved. Please try again.", { retryable: true });
     }
@@ -96,5 +116,41 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
     if (err instanceof AuthorizationError) return fail("You don't have permission to use the POS.");
     console.error(JSON.stringify({ level: "error", msg: "createPosOrder crashed", error: String(err) }));
     return fail("The bill could not be saved. Please try again.", { retryable: true });
+  }
+}
+
+export type PosQuote =
+  | { ok: true; quote: PromoQuote; codeMessage: string | null }
+  | { ok: false; message: string };
+
+const posQuoteSchema = z.object({ branchId: z.uuid(), lines: cartLinesSchema, couponCode: couponCodeField, customerPhone: phoneField });
+
+/** Live preview for the bill: offer / coupon, and the customer's visits and points (looked up by mobile number). */
+export async function quotePosBill(slug: string, input: z.input<typeof posQuoteSchema>): Promise<PosQuote> {
+  try {
+    const parsed = posQuoteSchema.safeParse(input);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return { ok: false, message: issue?.path[0] === "customerPhone" ? "Enter a 10-digit mobile number." : issue?.message ?? "Check the bill." };
+    }
+    const v = parsed.data;
+    const ctx = await assertStaff(slug, "pos.use");
+    if (!ctx.tenant.dataPlane) return { ok: false, message: "Billing is unavailable right now." };
+    const { data: branch } = await ctx.db.from("branches").select("id, timezone")
+      .eq("tenant_id", ctx.tenant.id).eq("id", v.branchId).eq("is_active", true).is("deleted_at", null).maybeSingle();
+    if (!branch) return { ok: false, message: "You don't have access to this branch." };
+    const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
+    const cat = await loadBranchCatalogue(admin, ctx.tenant.id, branch.id, branch.timezone);
+    const base = priceCart(cat.menu.products, v.lines, cat.settings);
+    if (!base.ok) return { ok: false, message: "Some items need attention." };
+    const quote = await quotePromotions(admin, {
+      tenantId: ctx.tenant.id, branchId: branch.id, channel: "pos", subtotal: base.pricing.subtotal, code: v.couponCode, phone: v.customerPhone,
+    });
+    return { ok: true, quote, codeMessage: v.couponCode ? couponProblemMessage(quote.codeProblem, cat.currency) : null };
+  } catch (err) {
+    unstable_rethrow(err);
+    if (err instanceof AuthorizationError) return { ok: false, message: "You don't have permission to use the POS." };
+    console.error(JSON.stringify({ level: "error", msg: "quotePosBill failed", error: String(err) }));
+    return { ok: false, message: "Couldn't check offers right now." };
   }
 }

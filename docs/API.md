@@ -42,6 +42,12 @@ validates input with zod (`src/lib/validation/`).
 | `advanceTicket` | `app/t/[tenant]/(app)/kitchen/actions.ts` | `kitchen.update` (accept / cooking / ready), `orders.update_status` (picked up); reads the ticket, not the bill |
 | `saveWhatsAppSettings`, `forgetGatewayKey` | `app/t/[tenant]/(app)/settings/whatsapp/actions.ts` | `integrations.manage`; settings written through RLS, API key encrypted then stored with the service role |
 | `connectWhatsApp`, `checkWhatsApp`, `disconnectWhatsApp`, `sendTestMessage` | same | `integrations.manage`; gateway mode must be saved; 30 calls/min per tenant, 5 test messages / 10 min |
+| `quoteQrCheckout` | `app/order/[tenant]/[token]/actions.ts` | Public. Rate-limited 40/10 min per IP; tenant/branch from the QR token; returns the offer or code discount and why a code can't be used |
+| `quotePosBill` | `app/t/[tenant]/(app)/pos/actions.ts` | `pos.use` + branch access; customer by mobile number (visits, spend, points), offer/code discount |
+| `saveCoupon`, `setCouponActive`, `deleteCoupon` | `app/t/[tenant]/(app)/offers/actions.ts` | `loyalty.manage`, and RLS; used coupons can only be switched off |
+| `saveLoyaltySettings` | `app/t/[tenant]/(app)/settings/loyalty/actions.ts` | `loyalty.manage`, and RLS |
+| `adjustPoints` | `app/t/[tenant]/(app)/customers/[id]/actions.ts` | `loyalty.manage`, re-checked by `adjust_loyalty_points`; audited |
+| `addCustomerNote` | same | `customers.manage`, and RLS |
 | `closeDay` | `app/t/[tenant]/(app)/day-close/actions.ts` | `pos.close_day`, plus branch access in the DB |
 | `claimUpiPaid` | `app/order/[tenant]/o/[id]/actions.ts` | Public. Needs the order id + secret checkout key; rate-limited 30/10 min per IP and 6/10 min per order; only records a claim |
 
@@ -72,6 +78,9 @@ staff context, checks the permission and maps database errors to safe messages.
 | `complete_outbox_event(id, ok, error)` | service_role | Marks a claimed outbox event done / failed (dead after 8 attempts) |
 | `set_whatsapp_connection(tenant, state, error)` | service_role | Gateway connection status shown on the settings page |
 | `create_pos_order_v2(...)` | service_role | `create_pos_order` plus `order.whatsapp_consent` → consent ledger row |
+| `quote_promotions(tenant, branch, channel, subtotal, code, phone)` | service_role | Offer or code for this bill (`app.coupon_problem` decides), the customer by phone and loyalty rules; read-only |
+| `create_qr_order_v2(..., coupon)` / `create_pos_order_v2(..., payments, coupon, points)` | service_role | Order creation + `app.apply_promotions`: coupon locked and re-checked, redemption row, points redeemed (POS only) through the ledger; the order's discount must equal coupon + points (deferred trigger) |
+| `adjust_loyalty_points(customer, points, note)` | authenticated | `loyalty.manage`; reason required; balance can't go below 0; audited `loyalty.adjusted` |
 | `claim_upi_payment(tenant, order, order_key, reference)` | service_role | Customer "I've paid": one open `upi_direct` claim per order, `payment_status` → `pending`; never captures |
 | `record_order_payment(order, method)` | authenticated | `payments.record_manual` + branch access; cash / upi / card; captures the open UPI claim (or closes it); paid `pending_payment` orders are confirmed; audited |
 | `reject_upi_claim(order, reason)` | authenticated | `payments.record_manual` + branch access; claim → failed (`not_received`), order `payment_status` → `failed`; audited |

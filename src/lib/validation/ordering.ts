@@ -27,11 +27,15 @@ export const cartLinesSchema = z.array(z.object({
   notes: z.string().max(MAX_LINE_NOTE).nullable().optional(),
 })).min(1, "Your cart is empty.").max(MAX_LINES);
 
-const phoneField = z.string().max(20).transform((v, ctx) => {
+export const phoneField = z.string().max(20).transform((v, ctx) => {
   const p = normalisePhone(v);
   if (p === "invalid") { ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile number" }); return z.NEVER; }
   return p;
 });
+
+/** Optional coupon code typed by a customer or cashier. "" = none. */
+export const couponCodeField = z.string().trim().max(32).default("")
+  .refine((v) => v === "" || /^[A-Za-z0-9_-]{3,32}$/.test(v), "That code isn't valid.");
 
 export const checkoutSchema = z.object({
   idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_RE),
@@ -42,6 +46,7 @@ export const checkoutSchema = z.object({
   notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
   updatesConsent: z.boolean(),
   offersConsent: z.boolean(),
+  couponCode: couponCodeField,
 }).refine((v) => v.customerPhone !== null || (!v.updatesConsent && !v.offersConsent), {
   path: ["customerPhone"], message: "Add your mobile number to get messages",
 });
@@ -73,6 +78,9 @@ export const posOrderSchema = z.object({
   notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
   /** Customer agreed (asked by the cashier) to WhatsApp updates about this order. */
   whatsappConsent: z.boolean().default(false),
+  couponCode: couponCodeField,
+  /** Loyalty points to use on this bill (0 = none). Re-checked on the server and in the database. */
+  redeemPoints: z.number().int().min(0).max(1_000_000).default(0),
   payments: z.array(z.object({
     method: z.enum(POS_METHODS),
     amountMinor: z.number().int().positive().max(10_000_000_00),

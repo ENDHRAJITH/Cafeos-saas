@@ -144,6 +144,18 @@ describe("priceCart", () => {
       { pricesIncludeTax: true, serviceChargeBps: 1000 });
     expect(r.ok && r.pricing).toMatchObject({ subtotal: 4000, tax: 610, serviceCharge: 400, total: 4400, taxInclusive: true });
   });
+  it("takes a server-decided coupon and points discount off before tax", () => {
+    const line = [{ productId: P_TEA, variantId: null, addonIds: [], quantity: 1 }];
+    const plain = priceCart(menu.products, line, settings);
+    const r = priceCart(menu.products, line, settings, { couponDiscount: 400, loyaltyDiscount: 600 });
+    expect(plain.ok && r.ok).toBe(true);
+    if (!plain.ok || !r.ok) return;
+    expect(r.pricing.discount).toBe(1000);
+    expect(r.pricing.subtotal).toBe(4000);
+    // 3000 taxable @18% = 540
+    expect(r.pricing).toMatchObject({ tax: 540, total: 3540 });
+    expect(r.pricing.total).toBeLessThan(plain.pricing.total);
+  });
 });
 
 describe("checkout validation", async () => {

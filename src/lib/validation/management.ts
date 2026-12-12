@@ -301,3 +301,78 @@ export const testMessageSchema = z.object({
     return p;
   }),
 });
+
+// ---------------------------------------------------------------------------
+// Offers, coupons and loyalty (Phase 7)
+// ---------------------------------------------------------------------------
+const optionalTime = z.preprocess(blankIfMissing, z.string().trim().transform((s, ctx) => {
+  if (s === "") return null;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) { ctx.addIssue({ code: "custom", message: "Use HH:MM" }); return z.NEVER; }
+  return s;
+}));
+const optionalDate = z.preprocess(blankIfMissing, z.string().trim().transform((s, ctx) => {
+  if (s === "") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) { ctx.addIssue({ code: "custom", message: "Choose a date" }); return z.NEVER; }
+  return s;
+}));
+
+export const couponSchema = z.object({
+  type: z.enum(["offer", "code"]),
+  name: text(80).min(2, "Enter a name customers will see"),
+  code: z.preprocess(blankIfMissing, z.string().trim().toUpperCase().max(32)),
+  description: optionalText(300),
+  kind: z.enum(["percent", "flat"]),
+  percent: z.preprocess(blankIfMissing, z.string()),
+  amount: z.preprocess(blankIfMissing, z.string()),
+  maxDiscount: optionalMoney,
+  minOrder: optionalMoney,
+  startsOn: optionalDate,
+  endsOn: optionalDate,
+  days: z.array(z.coerce.number().int().min(0).max(6)).max(7),
+  fromTime: optionalTime,
+  toTime: optionalTime,
+  channels: z.array(z.enum(["qr", "pos"])).min(1, "Choose where it can be used"),
+  branchIds: z.array(uuid).max(200),
+  usageLimitTotal: optionalInt(1, 1_000_000),
+  usageLimitPerCustomer: optionalInt(1, 1000),
+  firstOrderOnly: z.boolean(),
+  isActive: z.boolean(),
+}).transform((v, ctx) => {
+  let value = 0;
+  if (v.kind === "percent") {
+    const r = percentToBps(10000).safeParse(v.percent);
+    if (!r.success || r.data <= 0) ctx.addIssue({ code: "custom", path: ["percent"], message: "Enter a percentage between 0.01 and 100" });
+    else value = r.data;
+  } else {
+    const r = parseMajorToMinor(v.amount);
+    if (r === null || r <= 0) ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter an amount like 50" });
+    else value = r;
+  }
+  if (v.type === "code" && !/^[A-Z0-9_-]{3,32}$/.test(v.code)) {
+    ctx.addIssue({ code: "custom", path: ["code"], message: "3–32 letters, numbers, - or _" });
+  }
+  if (v.type === "code" && v.code.startsWith("AUTO-")) ctx.addIssue({ code: "custom", path: ["code"], message: "Codes can't start with AUTO-" });
+  if ((v.fromTime === null) !== (v.toTime === null)) ctx.addIssue({ code: "custom", path: ["toTime"], message: "Set both times, or neither" });
+  if (v.fromTime && v.fromTime === v.toTime) ctx.addIssue({ code: "custom", path: ["toTime"], message: "Start and end can't be the same" });
+  if (v.startsOn && v.endsOn && v.endsOn < v.startsOn) ctx.addIssue({ code: "custom", path: ["endsOn"], message: "Ends before it starts" });
+  return { ...v, value };
+});
+export type CouponInput = z.output<typeof couponSchema>;
+
+export const loyaltySettingsSchema = z.object({
+  isEnabled: z.boolean(),
+  pointsPer100: z.string().trim().transform((s, ctx) => {
+    const n = Number(s);
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(s) || n < 0 || n > 100) { ctx.addIssue({ code: "custom", message: "Enter 0 to 100" }); return z.NEVER; }
+    return n;
+  }),
+  pointValue: money.refine((m) => m >= 1 && m <= 10000, "Between ₹0.01 and ₹100"),
+  minRedeemPoints: int(0, 100000),
+  maxRedeemPct: percentToBps(10000),
+});
+
+export const pointsAdjustSchema = z.object({
+  points: z.coerce.number().int("Whole number").min(-100000).max(100000).refine((n) => n !== 0, "Can't be zero"),
+  note: text(200).min(3, "Give a reason"),
+});
+export const customerNoteSchema = z.object({ body: text(2000).min(1, "Write a note") });
