@@ -9,9 +9,10 @@ See `.env.example`.
 | `APP_URL` | yes (prod) | Public base URL; used in auth email redirects |
 | `PLATFORM_ROOT_DOMAIN` | yes (prod) | e.g. `cafeos.com`. Tenants get `<slug>.cafeos.com` |
 | `CONTROL_PLANE_SUPABASE_URL` / `_ANON_KEY` / `_SERVICE_ROLE_KEY` | shared deployment | Control-plane project |
-| `SECRETS_ENCRYPTION_KEY` | shared deployment | 32 bytes, base64 (`openssl rand -base64 32`). **Losing it makes stored data-plane keys unrecoverable.** Keep it in a secret manager with backup. |
+| `SECRETS_ENCRYPTION_KEY` | shared deployment; dedicated deployments that use the WhatsApp gateway | 32 bytes, base64 (`openssl rand -base64 32`). Encrypts data-plane keys and tenants' integration keys (WhatsApp gateway). **Losing it makes stored keys unrecoverable.** Keep it in a secret manager with backup. |
 | `SECRETS_KEY_VERSION` | no (1) | Bump when rotating |
 | `CRON_SECRET` | yes | ≥ 24 chars. Vercel Cron sends it automatically if set in the project |
+| `WHATSAPP_GATEWAY_ALLOW_INSECURE` | no | `true` lets a production build call an `http://` or local/IP gateway URL. **Local testing only**; never set it in production (it removes the SSRF guard) |
 | `SUPABASE_MANAGEMENT_TOKEN`, `SUPABASE_ORG_ID` | Professional/Enterprise | Personal access token or OAuth token with project-create rights |
 | `SUPABASE_DEFAULT_REGION` | no (`ap-south-1`) | Region for new dedicated projects |
 | `SUPABASE_DB_PLAN` | no | Optional instance size |

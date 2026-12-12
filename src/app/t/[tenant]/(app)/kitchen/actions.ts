@@ -1,6 +1,7 @@
 "use server";
 
 import { ActionError, check, tenantAction } from "@/lib/tenant-action";
+import { notifyAfterOrderChange } from "@/lib/whatsapp/worker";
 import { isKitchenStatus, KITCHEN_NEXT } from "@/domain/kitchen/tickets";
 import type { FormState } from "@/lib/validation/tenant";
 
@@ -19,6 +20,7 @@ export async function advanceTicket(slug: string, orderId: string, from: string)
     const res = await ctx.db.rpc("transition_order", { p_order_id: orderId, p_to: step.to, p_reason: null });
     if (res.error?.code === "23514") throw new ActionError("Someone already updated this ticket.");
     check(res);
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return step.to === "ready" ? "Marked ready." : step.to === "completed" ? "Picked up." : "Updated.";
   });
 }

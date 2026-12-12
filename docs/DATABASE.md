@@ -17,7 +17,7 @@ Conventions used everywhere:
   `stock_movements`, `loyalty_transactions`, `customer_consents`, `platform_audit_logs`.
 - Soft state lives in enums with CHECKs; transitions are enforced in triggers.
 
-## Tenant schema (75 tables)
+## Tenant schema (77 tables)
 
 ```mermaid
 erDiagram
@@ -65,6 +65,7 @@ erDiagram
 | `…0700_rls` | All RLS policies and grants; Realtime publication |
 | `…0800_seed_bootstrap_storage` | 41 permissions, system units, default role matrix, `bootstrap_tenant`, `attach_tenant_owner`, `find_auth_user_id`, `sync_tenant_state`; storage buckets/policies |
 | `…0900_audit_triggers` | Row-change audit on sensitive tables (secrets such as `pos_pin_hash` stripped) |
+| `…1215_phase6_whatsapp` | whatsapp_settings, private.integration_secrets; notification queue RPCs, outbox completion, POS consent (`create_pos_order_v2`) |
 
 ### Authorization functions (SECURITY DEFINER, `app` schema)
 
@@ -127,6 +128,12 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   (straight to the kitchen); counter payments are captured with `verification_source = 'manual'` and must equal the
   total. `day_closings` stores one append-only row per branch and business day; totals come from `app.day_summary`
   (captured payments of that day's orders) and `difference_minor` is generated (counted − expected cash).
+- **WhatsApp (Phase 6)**: `whatsapp_settings` is readable by tenant members (staff need the mode for click-to-send)
+  and writable with `integrations.manage`; staff cannot set the connection status columns (column grants). Gateway
+  API keys live in `private.integration_secrets` (not exposed by the API, service-role RPCs only, ciphertext only).
+  Whether a message goes out is decided in `queue_order_notification`: gateway mode, update switched on, phone,
+  latest `whatsapp`/`transactional` consent granted, event less than 2 hours old. Every decision is a
+  `notification_logs` row, unique per order + event, so retries never send twice.
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema

@@ -137,3 +137,16 @@ export async function dataPlaneAdmin(dp: DataPlaneRef): Promise<SupabaseClient> 
   adminClients.set(dp.id, client);
   return client;
 }
+
+/** Every data plane that can hold tenant data, for background workers. */
+export async function listWorkerDataPlanes(): Promise<DataPlaneRef[]> {
+  if (isDedicatedMode()) {
+    const dp = dedicatedTenant().dataPlane;
+    return dp ? [dp] : [];
+  }
+  const { data, error } = await controlPlaneAdmin().from("data_planes")
+    .select("id, kind, api_url, anon_key, service_key_secret_id").in("status", ["active", "draining"])
+    .returns<{ id: string; kind: "shared" | "dedicated"; api_url: string; anon_key: string; service_key_secret_id: string | null }[]>();
+  if (error) throw new Error(`data plane list failed: ${error.message}`);
+  return (data ?? []).map((d) => ({ id: d.id, kind: d.kind, url: d.api_url, anonKey: d.anon_key, serviceKeySecretId: d.service_key_secret_id }));
+}

@@ -71,6 +71,8 @@ export const posOrderSchema = z.object({
   customerName: z.string().trim().max(60, "Keep the name under 60 characters").default(""),
   customerPhone: phoneField,
   notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
+  /** Customer agreed (asked by the cashier) to WhatsApp updates about this order. */
+  whatsappConsent: z.boolean().default(false),
   payments: z.array(z.object({
     method: z.enum(POS_METHODS),
     amountMinor: z.number().int().positive().max(10_000_000_00),

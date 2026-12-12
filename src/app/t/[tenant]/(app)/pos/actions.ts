@@ -10,6 +10,7 @@ import { loadBranchCatalogue } from "@/lib/ordering/catalogue";
 import { priceCart } from "@/domain/ordering/cart";
 import { checkTender } from "@/domain/payments/tender";
 import { posOrderSchema, type PosOrderInput } from "@/lib/validation/ordering";
+import { notifyAfterOrderChange } from "@/lib/whatsapp/worker";
 
 export type PosResult =
   | { ok: true; orderId: string; orderNumber: number; paid: boolean }
@@ -61,6 +62,8 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
       subtotal_minor: p.subtotal, tax_minor: p.tax, tax_inclusive: p.taxInclusive,
       service_charge_minor: p.serviceCharge, round_off_minor: p.roundOff, total_minor: p.total,
       customer_name: v.customerName || null, customer_phone: v.customerPhone, notes: v.notes || null,
+      // The cashier ticked "customer agreed to WhatsApp updates" (recorded in the consent ledger).
+      whatsapp_consent: Boolean(v.whatsappConsent && v.customerPhone),
     };
     const items = p.lines.map((l, i) => ({
       product_id: l.productId, variant_id: l.variantId, product_name: l.productName, variant_name: l.variantName,
@@ -71,7 +74,7 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
     }));
     const payments = v.payments.map((x) => ({ method: x.method, amount_minor: x.amountMinor }));
 
-    const { data, error } = await admin.rpc("create_pos_order", {
+    const { data, error } = await admin.rpc("create_pos_order_v2", {
       p_tenant: ctx.tenant.id, p_actor: ctx.userId, p_branch: branch.id, p_idempotency_key: v.idempotencyKey,
       p_order: order, p_items: items, p_payments: payments,
     });
@@ -86,6 +89,7 @@ export async function createPosOrder(slug: string, input: PosOrderInput): Promis
     }
     const r = data as { order_id: string; order_number: number; payment_status: string };
     revalidatePath(`/t/${slug}`, "layout");
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return { ok: true, orderId: r.order_id, orderNumber: r.order_number, paid: r.payment_status === "paid" };
   } catch (err) {
     unstable_rethrow(err);

@@ -86,6 +86,21 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
 - Day-close rows are computed in the database, cannot be edited or deleted, and are audited. Closing needs the new
   `pos.close_day` permission.
 
+## WhatsApp (Phase 6)
+
+- The gateway API key is write-only in the UI: it is encrypted on the server (AES-256-GCM, AAD
+  `tenant:<id>:<name>`) and stored in the tenant data plane's `private` schema, reachable only through
+  service-role functions. The page shows its last 4 characters. Audit rows record that it changed, never the value.
+- SSRF guard: the server calls the gateway URL, so it must be `https`, a public domain name (no IP literals,
+  `localhost`, `.local`/`.internal` names, credentials, query strings or unusual ports); redirects are refused and
+  calls time out after 10 s. `WHATSAPP_GATEWAY_ALLOW_INSECURE=true` disables this for local testing only.
+- Messages go only to customers whose latest WhatsApp order-update consent is "granted" (QR checkout tick box or the
+  cashier's tick box after asking). There is no marketing message type.
+- Sending happens after the order change is committed (outbox + worker), so a WhatsApp failure never blocks or rolls
+  back an order.
+- The unofficial gateway is against WhatsApp's terms; the settings page warns about bans before it is used.
+- Phone numbers are masked in the message log.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

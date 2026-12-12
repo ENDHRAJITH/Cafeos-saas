@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Armchair, Building2, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, Percent, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
+import { Armchair, Building2, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, MessageCircle, Percent, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
 import { NavLink } from "@/components/shell/nav-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ function navItems(ctx: StaffContext, base: string): NavItem[] {
     ctx.can("dashboard.view") && { href: `${base}/settings`, label: "Business settings", icon: Settings, exact: true },
     ctx.can("menu.view") && { href: `${base}/settings/taxes`, label: "Tax rates", icon: Percent },
     ctx.can("settings.manage") && { href: `${base}/settings/payments`, label: "Payments", icon: Wallet },
+    ctx.can("integrations.manage") && { href: `${base}/settings/whatsapp`, label: "WhatsApp", icon: MessageCircle },
     { href: `${base}/account`, label: "My account", icon: UserRound },
   ];
   return items.filter((i): i is NavItem => Boolean(i));

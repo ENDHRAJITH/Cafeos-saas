@@ -40,6 +40,7 @@ export function PosApp(props: Props) {
   const [tableId, setTableId] = useState<string>("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [waConsent, setWaConsent] = useState(false);
   const [notes, setNotes] = useState("");
   const [key, setKey] = useState(newKey);
   const [category, setCategory] = useState<string>("all");
@@ -74,7 +75,7 @@ export function PosApp(props: Props) {
     edit((cur) => (qty <= 0 ? cur.filter((l) => l.uid !== uid) : cur.map((l) => (l.uid === uid ? { ...l, quantity: Math.min(50, qty) } : l))));
   }
   function reset() {
-    setLines([]); setCustomerName(""); setCustomerPhone(""); setNotes(""); setTableId(""); setKey(newKey()); setResult(null);
+    setLines([]); setCustomerName(""); setCustomerPhone(""); setWaConsent(false); setNotes(""); setTableId(""); setKey(newKey()); setResult(null);
   }
 
   function submit(payments: { method: TenderMethod; amountMinor: number }[], change: number | null) {
@@ -82,6 +83,7 @@ export function PosApp(props: Props) {
       const r = await createPosOrder(slug, {
         branchId, idempotencyKey: key, expectedTotal: total, orderType, tableId: orderType === "dine_in" && tableId ? tableId : null,
         lines: lines.map((l) => ({ productId: l.productId, variantId: l.variantId, addonIds: l.addonIds, quantity: l.quantity, notes: l.notes })), customerName, customerPhone, notes, payments,
+        whatsappConsent: waConsent && customerPhone.trim() !== "",
       });
       setResult(r);
       if (r.ok) {
@@ -215,6 +217,12 @@ export function PosApp(props: Props) {
                   className="h-9 w-full rounded-md border border-ink-100 px-2" />
                 <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={20} inputMode="tel" placeholder="Mobile number" aria-label="Mobile number"
                   className="h-9 w-full rounded-md border border-ink-100 px-2" />
+                {customerPhone.trim() !== "" && (
+                  <label className="flex items-start gap-2 text-xs text-ink-700">
+                    <input type="checkbox" checked={waConsent} onChange={(e) => setWaConsent(e.target.checked)} className="mt-0.5" />
+                    <span>Customer agreed to get WhatsApp updates about this order (ask them first)</span>
+                  </label>
+                )}
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} rows={2} placeholder="Note for the kitchen" aria-label="Note for the kitchen"
                   className="w-full rounded-md border border-ink-100 px-2 py-1" />
               </div>

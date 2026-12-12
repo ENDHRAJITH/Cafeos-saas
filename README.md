@@ -4,8 +4,10 @@ Multi-tenant cafe and restaurant management SaaS: QR ordering, POS, kitchen disp
 payments, WhatsApp, CRM, loyalty, inventory and reports. Built with Next.js 16,
 Supabase and Vercel.
 
-**Status:** Phase 1 (foundation) is complete. Ordering, POS and payments come in later
-phases; see [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what is done and what is not.
+**Status:** Phases 1–6 are built: foundation, menu/tables/staff, QR ordering, direct UPI,
+POS + kitchen display + day close, and WhatsApp order updates (free click-to-send or a
+self-hosted gateway). See [docs/ROADMAP.md](docs/ROADMAP.md) for exactly what is done,
+what is verified and what is not.
 
 ## Infrastructure tiers
 
@@ -47,4 +49,5 @@ Set up the control plane and a shared data plane first: [docs/DEPLOYMENT.md](doc
 - [Environment](docs/ENVIRONMENT.md)
 - [Deployment & operations](docs/DEPLOYMENT.md)
 - [API](docs/API.md)
+- [WhatsApp setup](docs/WHATSAPP.md)
 - [Roadmap](docs/ROADMAP.md)

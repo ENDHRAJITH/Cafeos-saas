@@ -2,6 +2,8 @@ import { z } from "zod";
 import { parseMajorToMinor } from "@/domain/money";
 import { VPA_RE } from "@/domain/payments/upi";
 import { emailField } from "./tenant";
+import { normalisePhone } from "./ordering";
+import { INSTANCE_NAME_RE, MAX_MESSAGE_LENGTH, WHATSAPP_EVENTS, WHATSAPP_MODES } from "@/domain/notifications/whatsapp";
 
 // ---------------------------------------------------------------------------
 // Field helpers (form inputs arrive as strings). Optional fields treat a field
@@ -266,4 +268,36 @@ export const dayCloseSchema = z.object({
   })),
   countedCash: money,
   notes: optionalText(500),
+});
+
+// ---------------------------------------------------------------------------
+// WhatsApp (Phase 6)
+// ---------------------------------------------------------------------------
+const waMessage = z.preprocess(blankIfMissing, z.string().trim().max(MAX_MESSAGE_LENGTH, `Keep it under ${MAX_MESSAGE_LENGTH} characters`));
+export const whatsappSettingsSchema = z.object({
+  mode: z.enum(WHATSAPP_MODES, "Choose how messages are sent"),
+  gatewayUrl: z.preprocess(blankIfMissing, z.string().trim().max(300)),
+  instanceName: z.preprocess(blankIfMissing, z.string().trim().max(64)),
+  /** Blank keeps the saved key. */
+  apiKey: z.preprocess(blankIfMissing, z.string().trim().max(200)),
+  events: z.array(z.enum(WHATSAPP_EVENTS)).max(WHATSAPP_EVENTS.length),
+  msg_order_confirmed: waMessage,
+  msg_order_ready: waMessage,
+  msg_order_cancelled: waMessage,
+}).superRefine((v, ctx) => {
+  if (v.instanceName !== "" && !INSTANCE_NAME_RE.test(v.instanceName)) {
+    ctx.addIssue({ code: "custom", path: ["instanceName"], message: "3–64 letters, numbers, - or _" });
+  }
+  if (v.apiKey !== "" && v.apiKey.length < 8) ctx.addIssue({ code: "custom", path: ["apiKey"], message: "That key looks too short" });
+  if (v.mode === "gateway") {
+    if (v.gatewayUrl === "") ctx.addIssue({ code: "custom", path: ["gatewayUrl"], message: "Enter your gateway URL" });
+    if (v.instanceName === "") ctx.addIssue({ code: "custom", path: ["instanceName"], message: "Enter an instance name" });
+  }
+});
+export const testMessageSchema = z.object({
+  phone: z.string().max(20).transform((v, ctx) => {
+    const p = normalisePhone(v);
+    if (!p || p === "invalid") { ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile number" }); return z.NEVER; }
+    return p;
+  }),
 });

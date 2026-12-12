@@ -147,15 +147,55 @@ and no kitchen buttons.
 - Refunds and voiding paid bills; payments recorded after a day is closed still count towards that day's orders.
 - Item-level kitchen status (bump single items); tickets move as a whole.
 - Thermal printer integration (ESC/POS); receipts print through the browser.
-- Order-ready WhatsApp messages (Phase 6) and "table delivery" mode.
+- "Table delivery" mode. (Order-ready WhatsApp messages: done in Phase 6.)
 - Offline billing.
 
-## Phase 6: WhatsApp Cloud API
+## Phase 6: WhatsApp order updates (free / open source)
 
-- Outbox worker, approved templates and delivery webhooks.
-- Opt-in/opt-out through `customer_consents`.
-- Requires: a Meta Business account, a WhatsApp phone number ID and a permanent token per
-  tenant. Template approval happens outside the app.
+Decision: start with free options instead of Meta's paid WhatsApp Cloud API. Two modes, chosen per business on
+`/settings/whatsapp` (`integrations.manage`):
+
+- **Click-to-send**: a WhatsApp button on each order on the Orders board opens `wa.me` with the message filled in;
+  staff press send from the cafe phone. No gateway, no cost, no ban risk.
+- **Automatic (self-hosted gateway)**: messages are sent by the business's own
+  [Evolution API](https://github.com/EvolutionAPI/evolution-api) server (Apache-2.0), linked to a WhatsApp number by
+  QR code. **Not an official Meta API**: WhatsApp can restrict or ban numbers used this way; the settings page says so.
+  Setup guide: [WHATSAPP.md](WHATSAPP.md).
+
+Verified with unit tests, the SQL suite (224 checks), a production build and a browser run against the local stack:
+- **Real Evolution API v2.3.8** container: the API key is saved encrypted (the page shows only `••••3c1c`, the key is
+  not in the HTML), the instance is created on Connect. The sandbox cannot reach WhatsApp's servers, so no real QR
+  code was produced and **no real WhatsApp message was sent** in testing; the app shows "The gateway is starting…".
+- **A stub gateway with the same API**: QR + pairing code shown, status switches to Connected after the "scan", a
+  test message is sent; a POS bill where the cashier ticked consent gets "confirmed" and, after the kitchen marks it
+  ready, "ready" messages; a bill without consent is logged as skipped ("Customer didn't agree"); a wrong API key
+  marks the message failed and the connection as "error" while the order is unaffected; a 3-hour-old backlog event is
+  dropped, not sent; in click-to-send mode only consenting customers get a `wa.me` button. Cashiers have no WhatsApp
+  page or nav item.
+
+| Area | Status | Notes |
+|---|---|---|
+| WhatsApp settings page | Done | Mode, gateway URL, instance, API key (write-only, encrypted), per-update on/off and editable texts with `{name} {order} {business} {link}` |
+| Encrypted tenant secrets | Done | `private.integration_secrets` in the tenant data plane, AES-256-GCM with AAD `tenant:<id>:<name>`, service-role RPCs only |
+| Connect by QR / status / disconnect / test message | Done | Against the Evolution API v2 contract; QR refreshes by pressing Connect, the page polls for the scan every 5 s for 2 min |
+| Automatic sending | Done (stub-verified) | Outbox → `queue_order_notification` (consent + settings + dedupe in SQL) → worker → `sendText`; retries with backoff, max 5 attempts; permanent errors not retried; > 2 h old dropped |
+| Worker triggers | Done | `after()` kick on every staff order change + `/api/cron/notifications` (every minute in `vercel.json`) |
+| Click-to-send `wa.me` buttons | Done | Orders board, consenting customers only, message matches the order's state |
+| POS consent | Done | "Customer agreed to get WhatsApp updates" checkbox, recorded in `customer_consents` (source `pos`, who and wording) |
+| Message log | Done | Last 20 messages with masked phone numbers and the reason for skipped/failed ones |
+| Real WhatsApp delivery | **Not verified** | Needs a running Evolution server with internet access and a phone to scan the QR |
+| Official WhatsApp Cloud API | **Not started** | Table `whatsapp_templates` and provider value `whatsapp_cloud` exist; needs a Meta Business account, number ID and token per tenant |
+
+### Not done in Phase 6 (carried forward)
+
+- Delivery / read receipts (Evolution webhooks → `notification_webhooks`), so the log shows "sent" not "delivered".
+- Customers can't opt out by replying STOP yet; staff can't withdraw consent from a screen (Phase 7 CRM).
+- QR checkout consent works since Phase 3; consent for phone orders and other channels comes with the CRM.
+- Marketing / bulk messages: intentionally not supported on the unofficial gateway.
+- WhatsApp button on the kitchen screen (it is on the Orders board only).
+- Vercel Hobby plans allow only daily crons: on Hobby, messages go out through the `after()` kick, and an external
+  scheduler (or a Pro plan) is needed to retry failed messages every minute.
+- Secret key rotation (re-encrypt with a new `SECRETS_KEY_VERSION`) is not automated.
 
 ## Phase 7: CRM, loyalty, coupons, reservations, feedback
 

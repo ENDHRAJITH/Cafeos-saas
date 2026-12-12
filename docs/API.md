@@ -8,6 +8,7 @@ validates input with zod (`src/lib/validation/`).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET, POST | `/api/cron/provisioning` | `Authorization: Bearer $CRON_SECRET` | Runs due provisioning jobs (≈50 s budget). 404 in dedicated mode |
+| GET, POST | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` | WhatsApp worker: outbox → queue → send (≈50 s budget). Works in shared and dedicated mode |
 | GET | `/api/health` | none | Liveness: `{"status":"ok"}` |
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
 | GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery/magiclink), sets session, activates a pending staff invite, redirects |
@@ -39,6 +40,8 @@ validates input with zod (`src/lib/validation/`).
 | `recordPayment` / `rejectPaymentClaim` | `app/t/[tenant]/(app)/orders/actions.ts` | `payments.record_manual`, plus branch access in the DB |
 | `createPosOrder` | `app/t/[tenant]/(app)/pos/actions.ts` | `pos.use` + `orders.create` (+ `payments.record_manual` to take payment); re-priced on the server; the DB re-authorizes the cashier |
 | `advanceTicket` | `app/t/[tenant]/(app)/kitchen/actions.ts` | `kitchen.update` (accept / cooking / ready), `orders.update_status` (picked up); reads the ticket, not the bill |
+| `saveWhatsAppSettings`, `forgetGatewayKey` | `app/t/[tenant]/(app)/settings/whatsapp/actions.ts` | `integrations.manage`; settings written through RLS, API key encrypted then stored with the service role |
+| `connectWhatsApp`, `checkWhatsApp`, `disconnectWhatsApp`, `sendTestMessage` | same | `integrations.manage`; gateway mode must be saved; 30 calls/min per tenant, 5 test messages / 10 min |
 | `closeDay` | `app/t/[tenant]/(app)/day-close/actions.ts` | `pos.close_day`, plus branch access in the DB |
 | `claimUpiPaid` | `app/order/[tenant]/o/[id]/actions.ts` | Public. Needs the order id + secret checkout key; rate-limited 30/10 min per IP and 6/10 min per order; only records a claim |
 
@@ -63,6 +66,12 @@ staff context, checks the permission and maps database errors to safe messages.
 | `close_table_session(table)` | authenticated | `tables.manage` + branch access; refused while the session has open orders |
 | `create_pos_order(tenant, actor, branch, idempotency_key, order, items, payments)` | service_role | Runs as `actor` (`app.act_as`) and checks `pos.use`, `orders.create`, branch access and (for payments) `payments.record_manual`; idempotent; payments must equal the total |
 | `preview_business_day(branch, date)` / `close_business_day(branch, date, opening_float, counted_cash, notes)` | authenticated | `pos.close_day` + branch access; totals from `app.day_summary`; one close per branch and day |
+| `put_integration_secret`, `get_integration_secret`, `integration_secret_hint`, `delete_integration_secret` | service_role | Ciphertext only (encrypted by the app); save/delete audited without the value |
+| `queue_order_notification(tenant, order, event, event_at)` | service_role | Order updates only (`order_confirmed/ready/cancelled`); needs gateway mode, the update switched on, a phone and granted WhatsApp consent, else a `skipped` log row; events > 2 h old ignored; deduped per order + event |
+| `claim_due_notifications(limit)` / `finish_notification(id, ok, provider_id, error, retry)` | service_role | Worker lease (5 min, `SKIP LOCKED`), exponential backoff, max 5 attempts |
+| `complete_outbox_event(id, ok, error)` | service_role | Marks a claimed outbox event done / failed (dead after 8 attempts) |
+| `set_whatsapp_connection(tenant, state, error)` | service_role | Gateway connection status shown on the settings page |
+| `create_pos_order_v2(...)` | service_role | `create_pos_order` plus `order.whatsapp_consent` → consent ledger row |
 | `claim_upi_payment(tenant, order, order_key, reference)` | service_role | Customer "I've paid": one open `upi_direct` claim per order, `payment_status` → `pending`; never captures |
 | `record_order_payment(order, method)` | authenticated | `payments.record_manual` + branch access; cash / upi / card; captures the open UPI claim (or closes it); paid `pending_payment` orders are confirmed; audited |
 | `reject_upi_claim(order, reason)` | authenticated | `payments.record_manual` + branch access; claim → failed (`not_received`), order `payment_status` → `failed`; audited |

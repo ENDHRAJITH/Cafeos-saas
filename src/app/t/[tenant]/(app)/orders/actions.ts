@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { ActionError, check, tenantAction } from "@/lib/tenant-action";
+import { notifyAfterOrderChange } from "@/lib/whatsapp/worker";
 import type { Permission } from "@/domain/rbac/permissions";
 import type { FormState } from "@/lib/validation/tenant";
 
@@ -13,6 +14,7 @@ export async function confirmOrder(slug: string, orderId: string): Promise<FormS
     const res = await ctx.db.rpc("confirm_unpaid_order", { p_order_id: orderId });
     if (res.error?.code === "23514") throw new ActionError(STALE);
     check(res);
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return "Order confirmed and sent to the kitchen.";
   });
 }
@@ -35,6 +37,7 @@ export async function advanceOrder(slug: string, orderId: string, from: string):
     const res = await ctx.db.rpc("transition_order", { p_order_id: orderId, p_to: step.to, p_reason: null });
     if (res.error?.code === "23514") throw new ActionError(STALE);
     check(res);
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return step.done;
   });
 }
@@ -48,6 +51,7 @@ export async function cancelOrder(slug: string, orderId: string, _prev: FormStat
     const res = await ctx.db.rpc("transition_order", { p_order_id: orderId, p_to: "cancelled", p_reason: reason.data });
     if (res.error?.code === "23514") throw new ActionError("This order can no longer be cancelled.");
     check(res);
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return "Order cancelled.";
   });
 }
@@ -66,6 +70,7 @@ export async function recordPayment(slug: string, orderId: string, method: Manua
     const res = await ctx.db.rpc("record_order_payment", { p_order_id: orderId, p_method: method });
     if (res.error?.code === "23514") throw new ActionError("This order is already paid or can't take a payment. The list has been refreshed.");
     check(res);
+    notifyAfterOrderChange(ctx.tenant.dataPlane);
     return `${METHOD_LABEL[method]} payment recorded.`;
   });
 }

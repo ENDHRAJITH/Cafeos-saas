@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ClipboardList, Printer } from "lucide-react";
+import { ClipboardList, MessageCircle, Printer } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +12,9 @@ import { requireStaff } from "@/lib/auth/tenant";
 import { formatMoney } from "@/domain/money";
 import { cn, requestTime } from "@/lib/utils";
 import { loadBranchScope } from "../tables/data";
+import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
+import { loadWhatsAppSettings } from "@/lib/whatsapp/config";
+import { messageFor, renderMessage, waMeLink, type WhatsAppEvent } from "@/domain/notifications/whatsapp";
 import { advanceOrder, confirmOrder, recordPayment } from "./actions";
 import { CancelOrder, RejectPaymentClaim } from "./cancel-order";
 
@@ -25,7 +28,7 @@ export default function OrdersPage({ params, searchParams }: PageProps<"/t/[tena
 
 type OrderRow = {
   id: string; order_number: number; status: string; payment_status: string; order_type: string; source: string;
-  customer_name: string | null; customer_phone: string | null; notes: string | null; placed_at: string; total_minor: number;
+  customer_id: string | null; idempotency_key: string; customer_name: string | null; customer_phone: string | null; notes: string | null; placed_at: string; total_minor: number;
   restaurant_tables: { label: string } | null;
   payments: { id: string; status: string; provider: string | null; customer_reference: string | null; claimed_at: string | null }[];
   order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null;
@@ -79,7 +82,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
 
   const now = requestTime();
   let query = ctx.db.from("orders")
-    .select(`id, order_number, status, payment_status, order_type, source, customer_name, customer_phone, notes, placed_at, total_minor,
+    .select(`id, order_number, status, payment_status, order_type, source, customer_id, idempotency_key, customer_name, customer_phone, notes, placed_at, total_minor,
       restaurant_tables ( label ),
       payments ( id, status, provider, customer_reference, claimed_at ),
       order_items ( id, product_name, variant_name, quantity, notes, order_item_addons ( addon_name ) )`)
@@ -92,6 +95,9 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
   const orders = (data ?? []).sort((a, b) => urgency(b) - urgency(a));
   const waiting = orders.filter((o) => o.status === "pending_payment").length;
   const qs = (v: string) => `?b=${branch.id}${v === "done" ? "&view=done" : ""}`;
+
+  // Click-to-send WhatsApp: only for customers whose latest WhatsApp order-update consent is "granted".
+  const wa = await whatsappLinks(ctx, slug, orders);
 
   return (
     <>
@@ -140,7 +146,13 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                     </div>
                   </div>
                   {(o.customer_name || o.customer_phone) && (
-                    <p className="text-sm">{o.customer_name}{o.customer_phone ? ` · ${o.customer_phone}` : ""}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm">{o.customer_name}{o.customer_phone ? ` · ${o.customer_phone}` : ""}
+                      {wa.get(o.id) && (
+                        <a href={wa.get(o.id)!.href} target="_blank" rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 ring-1 ring-brand-200 hover:bg-brand-100">
+                          <MessageCircle className="size-3.5" aria-hidden />WhatsApp: {wa.get(o.id)!.label}</a>
+                      )}
+                    </p>
                   )}
                   <ul className="space-y-1 text-sm">
                     {o.order_items.map((it) => (
@@ -201,4 +213,35 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
       )}
     </>
   );
+}
+
+const WA_EVENT: Record<string, { event: WhatsAppEvent; label: string }> = {
+  confirmed: { event: "order_confirmed", label: "confirmed" }, accepted: { event: "order_confirmed", label: "confirmed" },
+  preparing: { event: "order_confirmed", label: "confirmed" }, ready: { event: "order_ready", label: "ready" },
+  cancelled: { event: "order_cancelled", label: "cancelled" },
+};
+
+async function whatsappLinks(ctx: Awaited<ReturnType<typeof requireStaff>>, slug: string, orders: OrderRow[]) {
+  const out = new Map<string, { href: string; label: string }>();
+  const candidates = orders.filter((o) => o.customer_phone && o.customer_id && WA_EVENT[o.status]);
+  if (candidates.length === 0 || !ctx.tenant.dataPlane) return out;
+  const settings = await loadWhatsAppSettings(ctx.db, ctx.tenant.id);
+  if (settings.mode !== "click_to_chat") return out;
+  // Consent is read with the service client after orders.view was checked: staff
+  // without customers.view still need to know whether they may message this order.
+  const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
+  const { data } = await admin.from("customer_consent_state").select("customer_id, granted")
+    .eq("tenant_id", ctx.tenant.id).eq("channel", "whatsapp").eq("purpose", "transactional")
+    .in("customer_id", [...new Set(candidates.map((o) => o.customer_id!))]).returns<{ customer_id: string; granted: boolean }[]>();
+  const ok = new Set((data ?? []).filter((r) => r.granted).map((r) => r.customer_id));
+  const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
+  for (const o of candidates) {
+    if (!ok.has(o.customer_id!)) continue;
+    const w = WA_EVENT[o.status];
+    const link = o.source === "qr" && base ? `${base}/order/${slug}/o/${o.id}?k=${encodeURIComponent(o.idempotency_key)}` : null;
+    const text = renderMessage(messageFor(w.event, settings.messages), { name: o.customer_name, order: o.order_number, business: ctx.tenant.displayName, link });
+    const href = waMeLink(o.customer_phone!, text);
+    if (href) out.set(o.id, { href, label: w.label });
+  }
+  return out;
 }

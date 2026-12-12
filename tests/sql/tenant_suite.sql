@@ -949,4 +949,127 @@ begin
                      and r.key in ('admin', 'manager')), 2, 'pos.close_day granted to admin and manager');
 end $$;
 
+-- -----------------------------------------------------------------------------
+-- Phase 6: WhatsApp order updates
+-- -----------------------------------------------------------------------------
+create function tst.eq(p_actual text, p_expected text, p_label text) returns void language plpgsql as $$
+begin
+  if p_actual is distinct from p_expected then
+    raise exception 'FAIL  %: expected % got %', p_label, p_expected, p_actual;
+  end if;
+  raise warning 'PASS  %', p_label;
+end $$;
+-- cashier cannot configure WhatsApp; owner can; another tenant cannot see it
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$insert into public.whatsapp_settings (tenant_id, mode) values ('00000000-0000-0000-0000-00000000000a', 'click_to_chat')$q$,
+  '42501', 'cashier cannot configure WhatsApp');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$insert into public.whatsapp_settings (tenant_id, mode) values ('00000000-0000-0000-0000-00000000000a', 'gateway')$q$,
+  '23514', 'gateway mode needs a URL and an instance');
+insert into public.whatsapp_settings (tenant_id, mode, gateway_url, instance_name)
+values ('00000000-0000-0000-0000-00000000000a', 'gateway', 'https://wa.example.test', 'cafe-a');
+select tst.expect_error($q$update public.whatsapp_settings set connection_state = 'open'$q$, '42501', 'staff cannot fake the connection state');
+select tst.expect_error($q$select * from private.integration_secrets$q$, '42501', 'staff cannot read integration secrets');
+select tst.expect_error($q$select public.get_integration_secret('00000000-0000-0000-0000-00000000000a', 'whatsapp.gateway_api_key')$q$,
+  '42501', 'staff cannot call the secret reader');
+select tst.expect_error($q$select public.claim_due_notifications(10)$q$, '42501', 'staff cannot claim notifications');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+do $$ begin
+  perform tst.eq((select count(*) from public.whatsapp_settings), 0, 'another tenant cannot read WhatsApp settings');
+end $$;
+commit;
+
+begin;
+set local role service_role;
+select public.put_integration_secret('00000000-0000-0000-0000-00000000000a', 'whatsapp.gateway_api_key', 'v1:ciphertext', 1, '1234');
+select public.put_integration_secret('00000000-0000-0000-0000-00000000000a', 'whatsapp.gateway_api_key', 'v1:ciphertext2', 1, '5678');
+-- POS bill where the customer agreed to updates, and one where they did not
+select public.create_pos_order_v2('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-0000000000w1',
+  tst.pos_order(1) || '{"customer_phone":"+919800000001","customer_name":"Asha","whatsapp_consent":true}', tst.qr_items(1));
+select public.create_pos_order_v2('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-0000000000w2',
+  tst.pos_order(1) || '{"customer_phone":"+919800000002","customer_name":"Ravi","whatsapp_consent":false}', tst.qr_items(1));
+commit;
+
+do $$
+declare v_yes uuid; v_no uuid; v_walk uuid; r public.notification_logs; v_status text;
+begin
+  select id into v_yes from public.orders where idempotency_key = 'pos-test-key-0000000000w1';
+  select id into v_no from public.orders where idempotency_key = 'pos-test-key-0000000000w2';
+  select id into v_walk from public.orders where idempotency_key = 'pos-test-key-000000000001';
+  perform tst.eq((select count(*) from private.integration_secrets where tenant_id = '00000000-0000-0000-0000-00000000000a'), 1,
+                 'saving a secret again replaces it');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'integration.secret_saved' and after_data::text not like '%ciphertext%'), 2,
+                 'secret changes audited without the value');
+  perform tst.eq((select count(*) from public.customer_consents c join public.orders o on o.customer_id = c.customer_id
+                   where o.id = v_yes and c.channel = 'whatsapp' and c.purpose = 'transactional' and c.granted and c.source = 'pos'), 1,
+                 'POS records the customer''s WhatsApp consent');
+  perform tst.eq((select count(*) from public.customer_consents c join public.orders o on o.customer_id = c.customer_id where o.id = v_no), 0,
+                 'no consent row when the customer did not agree');
+
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'order_ready'), 'queued', 'consented order is queued');
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'order_ready'), 'queued', 'queueing twice is harmless');
+  perform tst.eq((select count(*) from public.notification_logs where order_id = v_yes), 1, 'one message per order event');
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_no, 'order_ready'), 'skipped', 'no consent: skipped');
+  perform tst.eq((select skip_reason from public.notification_logs where order_id = v_no), 'no_consent', 'skip reason recorded');
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_walk, 'order_ready'), 'skipped', 'no phone: skipped');
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'marketing'), 'ignored', 'marketing never queued');
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'order_cancelled', now() - interval '3 hours'),
+                 'ignored', 'old order changes are never sent late');
+  update public.whatsapp_settings set events = events || '{"order_cancelled": false}' where tenant_id = '00000000-0000-0000-0000-00000000000a';
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'order_cancelled'), 'skipped', 'disabled event skipped');
+
+  select * into r from public.claim_due_notifications(10);
+  perform tst.eq(r.order_id::text, v_yes::text, 'worker claims the queued message only');
+  perform tst.eq((select count(*) from public.claim_due_notifications(10)), 0, 'a claimed message is not claimed twice');
+  perform public.finish_notification(r.id, false, null, 'gateway timeout');
+  perform tst.eq((select status from public.notification_logs where id = r.id), 'failed', 'failure recorded');
+  update public.notification_logs set next_attempt_at = now() where id = r.id;
+  perform tst.eq((select count(*) from public.claim_due_notifications(10)), 1, 'failed message is retried');
+  perform public.finish_notification(r.id, true, 'MSG-1');
+  perform tst.eq((select status || ':' || provider_message_id from public.notification_logs where id = r.id), 'sent:MSG-1', 'sent with provider id');
+  update public.notification_logs set next_attempt_at = now() - interval '1 hour';
+  perform tst.eq((select count(*) from public.claim_due_notifications(10)), 0, 'sent and skipped messages are never resent');
+
+  -- a number that is not on WhatsApp is not retried
+  perform public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_yes, 'order_confirmed');
+  select * into r from public.claim_due_notifications(10);
+  perform public.finish_notification(r.id, false, null, 'not on WhatsApp', false);
+  update public.notification_logs set next_attempt_at = now() - interval '1 hour' where id = r.id;
+  perform tst.eq((select count(*) from public.claim_due_notifications(10)), 0, 'permanent failures are not retried');
+
+  -- turning automatic sending off stops new messages
+  update public.whatsapp_settings set mode = 'click_to_chat' where tenant_id = '00000000-0000-0000-0000-00000000000a';
+  perform tst.eq(public.queue_order_notification('00000000-0000-0000-0000-00000000000a', v_no, 'order_confirmed'), 'ignored', 'click-to-chat mode sends nothing');
+
+  perform public.set_whatsapp_connection('00000000-0000-0000-0000-00000000000a', 'open');
+  perform tst.eq((select connection_state from public.whatsapp_settings where tenant_id = '00000000-0000-0000-0000-00000000000a'), 'open', 'server records connection state');
+  perform tst.eq((select count(*) from public.audit_logs where entity_type = 'whatsapp_settings' and after_data->>'connection_state' = 'open'
+                   and before_data->>'connection_state' <> 'open'), 0, 'connection checks are not audited');
+  perform tst.eq(case when (select count(*) from public.audit_logs where entity_type = 'whatsapp_settings') >= 2 then 1 else 0 end, 1,
+                 'WhatsApp configuration changes audited');
+end $$;
+
+-- outbox completion
+do $$
+declare v_id bigint;
+begin
+  insert into public.outbox_events (tenant_id, topic, payload) values ('00000000-0000-0000-0000-00000000000a', 'test.topic', '{}') returning id into v_id;
+  perform public.complete_outbox_event(v_id, false, 'boom');
+  perform tst.eq((select status from public.outbox_events where id = v_id), 'failed', 'outbox failure recorded');
+  perform public.complete_outbox_event(v_id, true);
+  perform tst.eq((select status from public.outbox_events where id = v_id), 'done', 'outbox event completed');
+end $$;
+
 \echo 'tenant suite: OK'
