@@ -45,8 +45,8 @@ export function Stepper({ value, onChange, label }: { value: number; onChange: (
   );
 }
 
-export function ItemSheet({ product: p, money, onClose, onAdd }: {
-  product: MenuProduct; money: (m: number) => string; onClose: () => void; onAdd: (l: CartLineInput) => void;
+export function ItemSheet({ product: p, money, onClose, onAdd, imageUrl = null }: {
+  product: MenuProduct; money: (m: number) => string; onClose: () => void; onAdd: (l: CartLineInput) => void; imageUrl?: string | null;
 }) {
   const [variantId, setVariantId] = useState<string | null>((p.variants.find((v) => v.isDefault) ?? p.variants[0])?.id ?? null);
   const [addonIds, setAddonIds] = useState<string[]>([]);
@@ -76,6 +76,10 @@ export function ItemSheet({ product: p, money, onClose, onAdd }: {
         </Button>
       </div>
     }>
+      {imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element -- Cloudinary / tenant storage URLs
+        <img src={imageUrl} alt="" className="mb-4 aspect-[4/3] w-full rounded-xl object-cover" />
+      )}
       {p.description && <p className="mb-4 text-sm text-ink-500">{p.description}</p>}
       {p.variants.length > 0 && (
         <fieldset className="mb-5">

@@ -19,7 +19,7 @@ import {
 } from "../../actions";
 import { FoodTypeMark } from "../../menu-ui";
 import { loadProductOptions, ProductForm, type ProductRow } from "../product-form";
-import { ImageUpload } from "./image-upload";
+import { ImageUpload } from "@/components/image-upload";
 
 export default function ProductPage({ params, searchParams }: PageProps<"/t/[tenant]/menu/products/[id]">) {
   return <Suspense fallback={<PageSkeleton />}><Product params={params} searchParams={searchParams} /></Suspense>;

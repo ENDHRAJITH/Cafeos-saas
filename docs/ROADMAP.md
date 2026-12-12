@@ -250,9 +250,76 @@ pages and no adjust/note forms. 0 browser errors.
 - Offers on specific items/categories ("buy 1 get 1") — current offers work on the bill subtotal.
 - Reservations and feedback screens.
 
-## Phase 8: inventory, recipes, suppliers, purchasing, expenses (UI)
+## Phase 8: inventory, recipes, suppliers, purchasing, expenses + menu photos
 
-The schema and deduction logic already exist and are tested.
+**Menu photos (Cloudinary).** Product and category photos upload to Cloudinary when `CLOUDINARY_URL` is set
+(server-signed uploads, the secret never reaches the browser); without it they stay in Supabase Storage as before.
+Files are checked by their bytes (JPEG/PNG/WebP, ≤ 5 MB) and stored under `cafeos/<tenant id>/<area>/<uuid>`;
+removing or replacing a photo only deletes files under the business's own folder. Cloudinary serves resized
+versions (thumb / card / banner / full, auto format and quality).
+
+**Customer QR menu.** Category picture tiles, sticky category pills that follow the scroll, a "Bestsellers" strip
+(featured items), a photo banner per category with item counts, Swiggy-style item rows with the photo and an Add
+button on it, and a big photo in the item sheet. Items/categories without a photo get a letter placeholder.
+
+**Inventory** (`/inventory`, `inventory.view` / `inventory.manage`), per branch:
+- Ingredients with stock unit, minimum stock, reorder quantity, usual supplier, cost, perishable flag. The stock
+  unit can't change once stock has moved.
+- Stock levels with value, low-stock filter and "below zero" warnings; stock history (the movement ledger).
+- Stock count (lists every ingredient; the counted number becomes the balance), wastage/damage/expiry (can't be more
+  than what's on hand), corrections (+/−). All posted in one DB transaction with a ledger row per line.
+- Settings: when orders take ingredients off (`inventory_deduction_stage`) and whether stock may go below zero
+  (default yes, so billing never stops because a delivery wasn't entered).
+
+**Recipes & food cost** (`/inventory/recipes`, `recipes.manage`): ingredients per menu item (or per size) in any
+compatible unit (g/kg, ml/l, pc/dz) with wastage %, versioned (old versions kept). The list shows food cost, cost %
+and margin from the last purchase prices; a `*` marks recipes where an ingredient has no price yet. Orders deduct
+by the current recipe (already tested in earlier phases).
+
+**Suppliers & purchasing** (`/purchases`): suppliers (contact, GST no., payment terms, bought/owed totals,
+WhatsApp link); purchase orders with lines, tax %, totals computed in the database, numbers `PO-0001`; draft →
+send for approval → approve (`purchases.approve`, managers can't) → receive (partial or full, batch, expiry) →
+closed/cancelled with reason. "Fill in everything that is low on stock" pre-fills a PO from low items. Goods receipts (`GRN-0001`) can also
+be entered without a PO. Receiving converts to the stock unit, records batches and cost per stock unit, updates the
+ingredient's last cost and adds stock. Printable PO and "send to supplier on WhatsApp" (click-to-send).
+
+**Expenses** (`/expenses`, `expenses.view` / `expenses.manage`): month view, categories (add your own), amount,
+tax, payee, reference, paid/unpaid, payment method, totals by category, and the month's stock deliveries from
+purchasing shown alongside. Deleting is a soft delete.
+
+Staff can't write inventory/purchasing tables directly any more: stock adjustments, recipes, purchase orders and
+goods receipts go only through `post_stock_adjustment`, `save_recipe`, `save_purchase_order`,
+`set_purchase_order_status` and `receive_goods`, which re-check the permission and branch access.
+
+Verified with unit tests (127), the SQL suite (300 checks, 40 new for Phase 8) and a browser run on the local stack
+with a **local stub** of the Cloudinary API that checks the request signature: a text file renamed `.png` was
+refused; the product and category photos were uploaded with valid signatures and saved as `cld:` paths; owner added
+a supplier and 3 ingredients, counted stock, recorded 0.5 l milk wastage (999 l refused), saved a Masala Chai recipe
+(150 ml milk + 10 g tea → ₹7.50 food cost, 18.8%), created a PO from low stock (`PO-0001`, ₹2,000), sent it,
+approved it, received it (milk 3 − 0.5 + 20 = 22.5 l), received goods without a PO, and added an expense (the page
+shows ₹2,225 of stock deliveries this month). Cashier has no Inventory/Purchasing/Expenses menu and those URLs
+redirect with "denied". QR menu renders the new layout; 0 browser errors.
+
+| Area | Status | Notes |
+|---|---|---|
+| Cloudinary photos (products, categories) | Done, **not live-tested** | Signature, upload, delete tested against a local stub only; real `res.cloudinary.com` images couldn't load in the test sandbox |
+| QR menu category UI | Done | Tiles, sticky pills with scroll-spy, bestsellers, banners, photo rows |
+| Ingredients, stock levels, history | Done | Per branch |
+| Stock count / wastage / correction | Done | DB function, ledger rows |
+| Recipes + food cost | Done | Versioned, unit conversion |
+| Suppliers, purchase orders, receiving | Done | Approval, partial receipts, batches, expiry |
+| Expenses | Done | Categories, month view |
+| Supplier invoices & payments (owed → paid) | **Not started** | Tables `purchase_invoices`, `supplier_payments` exist; the suppliers page "Owed" column reads `supplier_balances` (invoices − payments), so it stays empty until this is built |
+| Stock transfers between branches | **Not started** | Table `stock_transfers` exists |
+| FIFO batch consumption, expiry alerts | **Not started** | Batches are recorded; sales deduct from the total |
+| Photos on POS tiles | **Not started** | |
+
+### Not done in Phase 8 (carried forward)
+
+- Supplier invoices and payments, stock transfers, FIFO/expiry alerts, low-stock WhatsApp alerts.
+- Plan features are not enforced per module: only `advanced_permissions` is checked, so a plan without
+  `inventory` still sees Inventory if the role allows it (same as POS/CRM today). Enforce in Phase 9 with billing.
+- Cloudinary has not been run against a real Cloudinary account; no demo photos are seeded.
 
 ## Phase 9: reports, billing, platform analytics
 
@@ -270,7 +337,7 @@ The schema and deduction logic already exist and are tested.
 - One Supabase Auth per data plane. The same email on two tenants in one pool is the same
   auth user (with separate memberships) and therefore the same password.
 - Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
-- Product photo upload has not been run against real Supabase Storage.
+- Product photo upload has not been run against real Supabase Storage or a real Cloudinary account.
 - Direct UPI payments are verified by staff, not by software. There is no payment gateway yet.
 - Plan downgrades do not remove existing rows above the new limit; they only block new ones.
 - Vercel Cron's minimum interval depends on the Vercel plan.

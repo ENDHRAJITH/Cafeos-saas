@@ -1264,4 +1264,184 @@ do $$ begin
   perform tst.eq((select total_orders from public.customers where phone = '+919811100001' and tenant_id = '00000000-0000-0000-0000-00000000000a'), 0, 'refund removes the visit');
 end $$;
 
+
+-- =============================================================================
+-- Phase 8: stock adjustments, recipes, purchase orders, goods receipts
+-- =============================================================================
+create function tst.branch_a() returns uuid language sql stable as $$
+  select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' order by created_at limit 1 $$;
+create function tst.stock(p_ing uuid) returns numeric language sql stable security definer as $$
+  select coalesce((select quantity from public.ingredient_stock where branch_id = tst.branch_a() and ingredient_id = p_ing), 0) $$;
+create function tst.unit(p_code text) returns uuid language sql stable as $$
+  select id from public.units where tenant_id is null and code = p_code $$;
+grant execute on all functions in schema tst to authenticated, anon;
+
+-- A supplier and a third ingredient (milk, held in litres)
+insert into public.suppliers (id, tenant_id, name) values
+  ('5a000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Fresh Farms');
+insert into public.ingredients (id, tenant_id, name, unit_id, min_stock)
+values ('f000000a-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000a', 'Milk', tst.unit('l'), 5);
+
+-- direct writes to the ledger-backed tables are refused
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$insert into public.stock_adjustments (tenant_id, branch_id, kind, status) values ('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', 'posted')$q$,
+  '42501', 'stock adjustments only through post_stock_adjustment');
+select tst.expect_error($q$insert into public.purchase_orders (tenant_id, branch_id, supplier_id, po_number) values ('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001', 'PO-9')$q$,
+  '42501', 'purchase orders only through save_purchase_order');
+select tst.expect_error($q$insert into public.recipes (tenant_id, product_id) values ('00000000-0000-0000-0000-00000000000a', 'd000000a-0000-0000-0000-000000000001')$q$,
+  '42501', 'recipes only through save_recipe');
+commit;
+
+-- stock count, wastage, permissions
+select set_config('tst.bun_before', tst.stock('f000000a-0000-0000-0000-000000000001')::text, false);
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":1}]')$q$, '42501', 'cashier cannot adjust stock');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'stock_count', 'Monday count',
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":40},{"ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":2}]');
+select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":3,"reason":"dropped"}]');
+select tst.expect_hint($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":-3}]')$q$, 'bad_quantity', 'wastage must be a positive quantity');
+select tst.expect_hint($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":999}]')$q$, 'exceeds_stock', 'wastage cannot exceed the stock on hand');
+select tst.expect_hint($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'stock_count', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":37}]')$q$, 'no_change', 'a count that matches changes nothing');
+select tst.expect_hint($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000b-0000-0000-0000-000000000001","quantity":1}]')$q$, 'bad_ingredient', 'cannot touch another tenant''s ingredient');
+commit;
+do $$ begin
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000001'), 37, 'stock count sets the balance, wastage takes it off');
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000003'), 2, 'count of a new ingredient creates its balance');
+  perform tst.eq((select count(*) from public.stock_movements where movement_type = 'wastage' and reason = 'dropped'), 1, 'wastage is a ledger row with its reason');
+  perform tst.eq((select count(*) from public.ingredient_stock_levels where ingredient_id = 'f000000a-0000-0000-0000-000000000003' and branch_id = tst.branch_a() and is_low), 1, 'milk below minimum shows as low stock');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":1}]')$q$, '42501', 'another tenant cannot adjust stock');
+commit;
+
+-- recipes are versioned and unit-checked
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.save_recipe('00000000-0000-0000-0000-00000000000a', 'd000000a-0000-0000-0000-000000000001', null, 1, null, '[]')$q$,
+  '42501', 'cashier cannot edit recipes');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint(format($q$select public.save_recipe('00000000-0000-0000-0000-00000000000a', 'd000000a-0000-0000-0000-000000000001', null, 1, null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":50,"unit_id":"%s"}]')$q$, tst.unit('g')), 'unit_mismatch', 'grams cannot measure milk held in litres');
+select public.save_recipe('00000000-0000-0000-0000-00000000000a', 'd000000a-0000-0000-0000-000000000001', null, 1, 'v2',
+  format('[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":1,"unit_id":"%s"},{"ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":250,"unit_id":"%s","wastage_bps":0}]',
+         tst.unit('pc'), tst.unit('ml'))::jsonb);
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.recipes where product_id = 'd000000a-0000-0000-0000-000000000001'), 2, 'saving a recipe keeps the old version');
+  perform tst.eq((select count(*) from public.recipes where product_id = 'd000000a-0000-0000-0000-000000000001' and is_current), 1, 'exactly one current recipe');
+  perform tst.eq((select version from public.recipes where product_id = 'd000000a-0000-0000-0000-000000000001' and is_current), 2, 'new version number');
+end $$;
+
+-- an order now deducts the new recipe (bun 1 pc + milk 250 ml = 0.25 l)
+begin;
+insert into public.orders (id, tenant_id, branch_id, order_type, source, status, subtotal_minor, tax_minor, total_minor, idempotency_key)
+values ('0a000000-0000-0000-0000-0000000000f8', '00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'takeaway', 'pos', 'confirmed', 30000, 0, 30000, 'phase8-order-1');
+insert into public.order_items (tenant_id, order_id, product_id, product_name, unit_price_minor, quantity, line_subtotal_minor, line_total_minor)
+values ('00000000-0000-0000-0000-00000000000a', '0a000000-0000-0000-0000-0000000000f8', 'd000000a-0000-0000-0000-000000000001', 'Classic Chicken Burger', 15000, 2, 30000, 30000);
+commit;
+select set_config('app.transition_reason', 'test', false);
+update public.orders set status = 'accepted' where id = '0a000000-0000-0000-0000-0000000000f8';
+update public.orders set status = 'preparing' where id = '0a000000-0000-0000-0000-0000000000f8';
+update public.orders set status = 'ready' where id = '0a000000-0000-0000-0000-0000000000f8';
+update public.orders set payment_status = 'paid' where id = '0a000000-0000-0000-0000-0000000000f8';
+update public.orders set status = 'completed' where id = '0a000000-0000-0000-0000-0000000000f8';
+do $$ begin
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000001'), 35, 'completed order deducts 2 buns');
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000003'), 1.5, 'and 2 × 250 ml of milk, converted to litres');
+end $$;
+
+-- purchase order → approval → receipt
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select set_config('tst.po', public.save_purchase_order('00000000-0000-0000-0000-00000000000a', null, tst.branch_a(), '5a000000-0000-0000-0000-000000000001',
+  null, 'weekly', format('[{"ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":10,"unit_id":"%s","unit_cost_minor":6000,"tax_rate_bps":500},
+                           {"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":2,"unit_id":"%s","unit_cost_minor":10000}]',
+                         tst.unit('l'), tst.unit('dz'))::jsonb)::text, false);
+select tst.expect_hint($q$select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001',
+  current_setting('tst.po')::uuid, null, '[]')$q$, 'no_items', 'receipt needs lines');
+select public.set_purchase_order_status(current_setting('tst.po')::uuid, 'submit');
+select tst.expect_error($q$select public.set_purchase_order_status(current_setting('tst.po')::uuid, 'approve')$q$, '42501', 'manager without purchases.approve cannot approve');
+commit;
+do $$ begin
+  perform tst.eq((select subtotal_minor from public.purchase_orders where id = current_setting('tst.po')::uuid), 80000, 'PO subtotal computed in the database');
+  perform tst.eq((select tax_minor from public.purchase_orders where id = current_setting('tst.po')::uuid), 3000, 'PO tax per line');
+  perform tst.eq((select po_number from public.purchase_orders where id = current_setting('tst.po')::uuid), 'PO-0001', 'PO numbered per tenant');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_hint(format($q$select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001',
+  current_setting('tst.po')::uuid, null, '[{"po_item_id":"%s","ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":4,"unit_id":"%s","unit_cost_minor":6000}]')$q$,
+  (select id from public.purchase_order_items where purchase_order_id = current_setting('tst.po')::uuid and ingredient_id = 'f000000a-0000-0000-0000-000000000003'), tst.unit('l')),
+  'po_not_approved', 'cannot receive an unapproved PO');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.set_purchase_order_status(current_setting('tst.po')::uuid, 'approve');
+select tst.expect_error($q$select public.save_purchase_order('00000000-0000-0000-0000-00000000000a', current_setting('tst.po')::uuid, tst.branch_a(), '5a000000-0000-0000-0000-000000000001', null, null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":1,"unit_id":"00000000-0000-0000-0000-000000000000","unit_cost_minor":1}]')$q$, '23514', 'approved PO cannot be edited');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_hint(format($q$select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001',
+  current_setting('tst.po')::uuid, null, '[{"po_item_id":"%s","ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":11,"unit_id":"%s","unit_cost_minor":6000}]')$q$,
+  (select id from public.purchase_order_items where purchase_order_id = current_setting('tst.po')::uuid and ingredient_id = 'f000000a-0000-0000-0000-000000000003'), tst.unit('l')),
+  'over_receipt', 'cannot receive more than ordered');
+select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001', current_setting('tst.po')::uuid, 'first delivery',
+  format('[{"po_item_id":"%s","ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":4,"unit_id":"%s","unit_cost_minor":6200,"batch_code":"M1","expires_on":"2030-01-01"},
+           {"po_item_id":"%s","ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":2,"unit_id":"%s","unit_cost_minor":10000}]',
+    (select id from public.purchase_order_items where purchase_order_id = current_setting('tst.po')::uuid and ingredient_id = 'f000000a-0000-0000-0000-000000000003'), tst.unit('l'),
+    (select id from public.purchase_order_items where purchase_order_id = current_setting('tst.po')::uuid and ingredient_id = 'f000000a-0000-0000-0000-000000000001'), tst.unit('dz'))::jsonb);
+commit;
+do $$ begin
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000003'), 5.5, 'received milk added to stock');
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000001'), 59, '2 dozen buns = 24 pieces added');
+  perform tst.eq((select last_cost_minor from public.ingredients where id = 'f000000a-0000-0000-0000-000000000001'), 833, 'cost per stock unit: ₹100 a dozen = ₹8.33 a piece');
+  perform tst.eq((select last_cost_minor from public.ingredients where id = 'f000000a-0000-0000-0000-000000000003'), 6200, 'ingredient cost follows the latest receipt');
+  perform tst.eq((select status::text from public.purchase_orders where id = current_setting('tst.po')::uuid), 'partially_received', 'PO partly received');
+  perform tst.eq((select count(*) from public.stock_batches where batch_code = 'M1' and expires_on = '2030-01-01'), 1, 'batch and expiry recorded');
+  perform tst.eq((select receipt_number from public.goods_receipts where purchase_order_id = current_setting('tst.po')::uuid), 'GRN-0001', 'receipt numbered');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'goods.received'), 1, 'receipt audited');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001', current_setting('tst.po')::uuid, null,
+  format('[{"po_item_id":"%s","ingredient_id":"f000000a-0000-0000-0000-000000000003","quantity":6,"unit_id":"%s","unit_cost_minor":6000}]',
+    (select id from public.purchase_order_items where purchase_order_id = current_setting('tst.po')::uuid and ingredient_id = 'f000000a-0000-0000-0000-000000000003'), tst.unit('l'))::jsonb);
+select tst.expect_hint($q$select public.set_purchase_order_status(current_setting('tst.po')::uuid, 'cancel', 'changed mind')$q$, 'bad_transition', 'received PO cannot be cancelled');
+-- direct purchase without a PO
+select public.receive_goods('00000000-0000-0000-0000-00000000000a', tst.branch_a(), '5a000000-0000-0000-0000-000000000001', null, 'market run',
+  format('[{"ingredient_id":"f000000a-0000-0000-0000-000000000002","quantity":500,"unit_id":"%s","unit_cost_minor":20}]', tst.unit('ml'))::jsonb);
+commit;
+do $$ begin
+  perform tst.eq((select status::text from public.purchase_orders where id = current_setting('tst.po')::uuid), 'received', 'PO fully received');
+  perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000003'), 11.5, 'second delivery added');
+  perform tst.eq((select last_cost_minor from public.ingredients where id = 'f000000a-0000-0000-0000-000000000002'), 20000, 'direct purchase: ₹0.20 per ml = ₹200 per litre');
+end $$;
+
 \echo 'tenant suite: OK'

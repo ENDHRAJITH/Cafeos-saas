@@ -96,7 +96,7 @@ async function Menu({ params, searchParams }: Pick<PageProps<"/t/[tenant]/menu">
                 <THead><TR><TH className="w-14" /><TH>Item</TH><TH>Category</TH><TH className="text-right">Price</TH><TH>Status</TH>{can && <TH className="text-right">Quick action</TH>}</TR></THead>
                 <TBody>
                   {items.map((p) => {
-                    const img = menuImageUrl(dpUrl, p.image_path);
+                    const img = menuImageUrl(dpUrl, p.image_path, "thumb");
                     const sizes = p.product_variants.filter((v) => v.is_active).length;
                     return (
                       <TR key={p.id}>

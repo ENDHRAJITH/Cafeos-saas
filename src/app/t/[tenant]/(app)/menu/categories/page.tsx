@@ -5,7 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, FormShell, SelectField, TextField } from "@/components/form-kit";
 import { requireStaff } from "@/lib/auth/tenant";
-import { archiveCategory, saveCategory } from "../actions";
+import { ImageUpload } from "@/components/image-upload";
+import { menuImageUrl } from "@/lib/media";
+import { archiveCategory, removeCategoryImage, saveCategory, uploadCategoryImage } from "../actions";
 import { MenuTabs } from "../menu-ui";
 
 export default function CategoriesPage({ params }: PageProps<"/t/[tenant]/menu/categories">) {
@@ -17,13 +19,13 @@ export default function CategoriesPage({ params }: PageProps<"/t/[tenant]/menu/c
   );
 }
 
-type Cat = { id: string; name: string; description: string | null; parent_id: string | null; sort_order: number; is_active: boolean; products: { count: number }[] };
+type Cat = { id: string; name: string; description: string | null; parent_id: string | null; sort_order: number; is_active: boolean; image_path: string | null; products: { count: number }[] };
 
 async function Categories({ params }: { params: PageProps<"/t/[tenant]/menu/categories">["params"] }) {
   const { tenant: slug } = await params;
   const ctx = await requireStaff(slug, "menu.view");
   const { data } = await ctx.db.from("categories")
-    .select("id, name, description, parent_id, sort_order, is_active, products ( count )")
+    .select("id, name, description, parent_id, sort_order, is_active, image_path, products ( count )")
     .eq("tenant_id", ctx.tenant.id).is("deleted_at", null).is("products.deleted_at", null)
     .order("sort_order").order("name").returns<Cat[]>();
   const cats = data ?? [];
@@ -51,6 +53,11 @@ async function Categories({ params }: { params: PageProps<"/t/[tenant]/menu/cate
               <TextField name="description" label="Description" defaultValue={c.description} className="sm:col-span-2" />
               <CheckboxField name="isActive" label="Visible to customers" defaultChecked={c.is_active} className="self-end pb-2" />
             </FormShell>
+            <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-ink-100 pt-4">
+              <ImageUpload action={uploadCategoryImage.bind(null, slug, c.id)} currentUrl={menuImageUrl(ctx.tenant.dataPlane!.url, c.image_path, "banner")}
+                disabled={!can} wide label="Upload picture" hint="Shown as the section banner on the customer menu. Wide photos (3:1) look best." />
+              {can && c.image_path && <ActionButton size="sm" variant="ghost" action={removeCategoryImage.bind(null, slug, c.id)}>Remove picture</ActionButton>}
+            </div>
           </CardContent>
         </Card>
       ))}

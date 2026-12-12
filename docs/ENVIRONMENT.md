@@ -13,6 +13,8 @@ See `.env.example`.
 | `SECRETS_KEY_VERSION` | no (1) | Bump when rotating |
 | `CRON_SECRET` | yes | ≥ 24 chars. Vercel Cron sends it automatically if set in the project |
 | `WHATSAPP_GATEWAY_ALLOW_INSECURE` | no | `true` lets a production build call an `http://` or local/IP gateway URL. **Local testing only**; never set it in production (it removes the SSRF guard) |
+| `CLOUDINARY_URL` | no | `cloudinary://<api key>:<api secret>@<cloud name>` from the Cloudinary dashboard. Server only. When set, menu photos go to Cloudinary; when empty they go to Supabase Storage |
+| `CLOUDINARY_API_BASE`, `CLOUDINARY_ALLOW_TEST_API` | no | **Testing only**: point uploads at a local stub. Ignored in production builds unless `CLOUDINARY_ALLOW_TEST_API=true`; never set them in production |
 | `SUPABASE_MANAGEMENT_TOKEN`, `SUPABASE_ORG_ID` | Professional/Enterprise | Personal access token or OAuth token with project-create rights |
 | `SUPABASE_DEFAULT_REGION` | no (`ap-south-1`) | Region for new dedicated projects |
 | `SUPABASE_DB_PLAN` | no | Optional instance size |

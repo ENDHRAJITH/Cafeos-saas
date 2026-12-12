@@ -48,8 +48,8 @@ async function Storefront({ params }: { params: PageProps<"/order/[tenant]/[toke
   const store = await loadStoreFront(r.db, r.tenant.id, r.qr);
   const dpUrl = r.tenant.dataPlane!.url;
   const categories: ClientCategory[] = store.menu.categories.map((c) => ({
-    id: c.id, name: c.name, description: c.description,
-    products: c.products.map((p) => ({ ...p, imageUrl: menuImageUrl(dpUrl, p.imagePath) })),
+    id: c.id, name: c.name, description: c.description, imageUrl: menuImageUrl(dpUrl, c.imagePath, "banner"),
+    products: c.products.map((p) => ({ ...p, imageUrl: menuImageUrl(dpUrl, p.imagePath, "card") })),
   }));
 
   return (

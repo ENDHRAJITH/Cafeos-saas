@@ -50,6 +50,10 @@ validates input with zod (`src/lib/validation/`).
 | `addCustomerNote` | same | `customers.manage`, and RLS |
 | `closeDay` | `app/t/[tenant]/(app)/day-close/actions.ts` | `pos.close_day`, plus branch access in the DB |
 | `claimUpiPaid` | `app/order/[tenant]/o/[id]/actions.ts` | Public. Needs the order id + secret checkout key; rate-limited 30/10 min per IP and 6/10 min per order; only records a claim |
+| `uploadCategoryImage`, `removeCategoryImage` | `app/t/[tenant]/(app)/menu/actions.ts` | `menu.manage`; Cloudinary when configured, else Supabase Storage |
+| `saveIngredient`, `archiveIngredient`, `postAdjustment`, `saveRecipe`, `saveInventorySettings` | `app/t/[tenant]/(app)/inventory/actions.ts` | `inventory.manage` / `recipes.manage` / `inventory.manage`+`settings.manage`, re-checked in SQL |
+| `saveSupplier`, `savePurchaseOrder`, `setPoStatus`, `receiveGoods` | `app/t/[tenant]/(app)/purchases/actions.ts` | `suppliers.manage` / `purchases.manage`; approve needs `purchases.approve` (checked in SQL) |
+| `saveExpense`, `deleteExpense`, `saveExpenseCategory` | `app/t/[tenant]/(app)/expenses/actions.ts` | `expenses.manage`, and RLS |
 
 All tenant actions go through `tenantAction()` (`src/lib/tenant-action.ts`), which loads the
 staff context, checks the permission and maps database errors to safe messages.
@@ -84,6 +88,12 @@ staff context, checks the permission and maps database errors to safe messages.
 | `claim_upi_payment(tenant, order, order_key, reference)` | service_role | Customer "I've paid": one open `upi_direct` claim per order, `payment_status` → `pending`; never captures |
 | `record_order_payment(order, method)` | authenticated | `payments.record_manual` + branch access; cash / upi / card; captures the open UPI claim (or closes it); paid `pending_payment` orders are confirmed; audited |
 | `reject_upi_claim(order, reason)` | authenticated | `payments.record_manual` + branch access; claim → failed (`not_received`), order `payment_status` → `failed`; audited |
+| `post_stock_adjustment(tenant, branch, kind, notes, items)` | authenticated | `inventory.manage` + branch; count / wastage / damage / expiry / correction |
+| `save_recipe(tenant, product, variant, yield, notes, items)` | authenticated | `recipes.manage`; new version per save, empty items removes; audited |
+| `save_purchase_order(tenant, po, branch, supplier, expected, notes, items)` | authenticated | `purchases.manage` + branch; drafts only; totals in SQL |
+| `set_purchase_order_status(po, action, reason)` | authenticated | submit / approve (`purchases.approve`) / cancel (reason) / close |
+| `receive_goods(tenant, branch, supplier, po, notes, items)` | authenticated | `purchases.manage` + branch; batches, stock in, PO status; audited |
+| `set_inventory_settings(tenant, stage, allow_negative)` | authenticated | `inventory.manage` + `settings.manage` |
 
 ## Control-plane RPCs
 

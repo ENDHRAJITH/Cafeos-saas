@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Clock, Search, ShoppingBag, Tag, Trash2 } from "lucide-react";
+import { AlertCircle, Clock, Search, ShoppingBag, Star, Tag, Trash2, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FoodTypeMark } from "@/components/food-type-mark";
 import { formatMoney } from "@/domain/money";
@@ -15,7 +15,7 @@ import { offerSummary } from "@/domain/promotions/promotions";
 import { ItemSheet, Sheet, Stepper } from "@/components/ordering/item-sheet";
 
 export type ClientProduct = MenuProduct & { imageUrl: string | null };
-export type ClientCategory = { id: string; name: string; description: string | null; products: ClientProduct[] };
+export type ClientCategory = { id: string; name: string; description: string | null; imageUrl: string | null; products: ClientProduct[] };
 
 type Line = CartLineInput & { uid: string };
 type Stored = { lines: Line[]; pendingKey: string | null };
@@ -93,6 +93,7 @@ export function OrderApp(props: Props) {
     products: c.products.filter((p) => (!vegOnly || p.foodType === "veg" || p.foodType === "vegan")
       && (!q || p.name.toLowerCase().includes(q) || (p.description ?? "").toLowerCase().includes(q))),
   })).filter((c) => c.products.length > 0);
+  const featured = categories.flatMap((c) => c.products).filter((p) => p.featured && (!vegOnly || p.foodType === "veg" || p.foodType === "vegan")).slice(0, 10);
 
   return (
     <div className="min-h-screen bg-cream-50 pb-28">
@@ -113,11 +114,7 @@ export function OrderApp(props: Props) {
               <FoodTypeMark type="veg" /> Veg only
             </button>
           </div>
-          <nav aria-label="Categories" className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-2">
-            {visible.map((c) => (
-              <a key={c.id} href={`#cat-${c.id}`} className="shrink-0 rounded-full bg-cream-100 px-3 py-1 text-sm text-brand-800">{c.name}</a>
-            ))}
-          </nav>
+          <CategoryNav categories={visible} />
         </div>
       </header>
 
@@ -140,10 +137,44 @@ export function OrderApp(props: Props) {
           <p className="py-16 text-center text-sm text-ink-500">{categories.length === 0 ? "The menu is being prepared. Please ask our staff." : "Nothing matches your search."}</p>
         )}
 
+        {!q && !vegOnly && <CategoryTiles categories={visible} />}
+        {!q && featured.length > 0 && (
+          <section aria-label="Bestsellers" className="pt-6">
+            <h2 className="flex items-center gap-1.5 text-base font-semibold"><Star className="size-4 fill-warning-500 text-warning-500" aria-hidden />Bestsellers</h2>
+            <div className="-mx-4 mt-2 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+              {featured.map((p) => (
+                <button key={p.id} type="button" disabled={!canOrder || p.unavailable !== null}
+                  onClick={() => (p.variants.length || p.addonGroups.length ? setSheet({ kind: "item", product: p }) : add({ productId: p.id, variantId: null, addonIds: [], quantity: 1 }))}
+                  className="w-36 shrink-0 snap-start overflow-hidden rounded-card bg-white text-left shadow-card disabled:opacity-60">
+                  <Photo src={p.imageUrl} name={p.name} className="h-24 w-full" />
+                  <span className="block p-2">
+                    <span className="flex items-center gap-1 text-sm font-medium leading-tight"><FoodTypeMark type={p.foodType} /><span className="line-clamp-1">{p.name}</span></span>
+                    <span className="mt-0.5 block text-xs text-ink-700">{money(p.price)}{p.unavailable ? " · Sold out" : canOrder ? " · Tap to add" : ""}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {visible.map((c) => (
-          <section key={c.id} id={`cat-${c.id}`} className="scroll-mt-40 pt-6">
-            <h2 className="text-base font-semibold">{c.name}</h2>
-            {c.description && <p className="text-sm text-ink-500">{c.description}</p>}
+          <section key={c.id} id={`cat-${c.id}`} data-cat={c.id} className="scroll-mt-44 pt-6">
+            {c.imageUrl ? (
+              <div className="relative h-28 overflow-hidden rounded-card">
+                {/* eslint-disable-next-line @next/next/no-img-element -- Cloudinary / tenant storage URLs */}
+                <img src={c.imageUrl} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-3 text-white">
+                  <h2 className="text-lg font-semibold leading-tight">{c.name}</h2>
+                  <p className="text-xs text-white/85">{c.products.length} item{c.products.length === 1 ? "" : "s"}{c.description ? ` · ${c.description}` : ""}</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-base font-semibold">{c.name} <span className="text-sm font-normal text-ink-500">({c.products.length})</span></h2>
+                {c.description && <p className="text-sm text-ink-500">{c.description}</p>}
+              </>
+            )}
             <ul className="mt-2 divide-y divide-ink-100 rounded-card bg-white shadow-card">
               {c.products.map((p) => (
                 <ProductRow key={p.id} p={p} money={money} canOrder={canOrder}
@@ -168,7 +199,7 @@ export function OrderApp(props: Props) {
       )}
 
       {sheet?.kind === "item" && (
-        <ItemSheet product={sheet.product} money={money} onClose={() => setSheet(null)}
+        <ItemSheet product={sheet.product} imageUrl={sheet.product.imageUrl} money={money} onClose={() => setSheet(null)}
           onAdd={(l) => { add(l); setSheet(null); }} />
       )}
       {sheet?.kind === "cart" && (
@@ -195,6 +226,75 @@ function Banner({ icon, children }: { icon: React.ReactNode; children: React.Rea
   );
 }
 
+/** Photo with a soft placeholder (first letter) while it loads or if it fails. */
+function Photo({ src, name, className }: { src: string | null; name: string; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={cn("relative block overflow-hidden bg-cream-100", className)}>
+      <span className="absolute inset-0 grid place-items-center text-2xl font-semibold text-brand-700/40" aria-hidden>{name.slice(0, 1).toUpperCase()}</span>
+      {src && !failed && (
+        // eslint-disable-next-line @next/next/no-img-element -- Cloudinary / tenant storage URLs
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="relative size-full object-cover" />
+      )}
+    </span>
+  );
+}
+
+/** Round picture tiles, one per category: jump straight to a section. */
+function CategoryTiles({ categories }: { categories: ClientCategory[] }) {
+  if (categories.length < 2) return null;
+  return (
+    <section aria-label="Browse by category" className="pt-5">
+      <div className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-1">
+        {categories.map((c) => {
+          const pic = c.imageUrl ?? c.products.find((p) => p.imageUrl)?.imageUrl ?? null;
+          return (
+            <a key={c.id} href={`#cat-${c.id}`} className="flex w-18 shrink-0 flex-col items-center gap-1.5 text-center">
+              {pic ? <Photo src={pic} name={c.name} className="size-16 rounded-full ring-2 ring-white shadow-card" />
+                : <span className="grid size-16 place-items-center rounded-full bg-cream-100 text-brand-700 shadow-card"><UtensilsCrossed className="size-6" aria-hidden /></span>}
+              <span className="line-clamp-2 text-xs font-medium leading-tight text-ink-800">{c.name}</span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Sticky category pills; the one for the section on screen is highlighted and kept in view. */
+function CategoryNav({ categories }: { categories: ClientCategory[] }) {
+  const [active, setActive] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const ids = categories.map((c) => c.id).join(",");
+  useEffect(() => {
+    if (!ids) return;
+    const seen = new Map<string, number>();
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) seen.set((e.target as HTMLElement).dataset.cat!, e.isIntersecting ? e.boundingClientRect.top : Infinity);
+      let best: string | null = null; let top = Infinity;
+      for (const [id, t] of seen) if (t < top) { top = t; best = id; }
+      if (best) setActive(best);
+    }, { rootMargin: "-170px 0px -55% 0px" });
+    document.querySelectorAll<HTMLElement>("section[data-cat]").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [ids]);
+  useEffect(() => {
+    if (!active) return;
+    navRef.current?.querySelector<HTMLElement>(`[data-pill="${active}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [active]);
+  return (
+    <nav ref={navRef} aria-label="Categories" className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-2">
+      {categories.map((c) => (
+        <a key={c.id} href={`#cat-${c.id}`} data-pill={c.id} aria-current={active === c.id ? "true" : undefined}
+          className={cn("shrink-0 rounded-full px-3 py-1 text-sm transition-colors",
+            active === c.id ? "bg-brand-700 font-medium text-white" : "bg-cream-100 text-brand-800")}>
+          {c.name}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function ProductRow({ p, money, canOrder, inCart, onAdd }: {
   p: ClientProduct; money: (m: number) => string; canOrder: boolean; inCart: number; onAdd: () => void;
 }) {
@@ -210,15 +310,13 @@ function ProductRow({ p, money, canOrder, inCart, onAdd }: {
         <p className="text-sm font-medium text-ink-700">{p.variants.length > 1 ? "from " : ""}{money(p.price)}</p>
         {p.description && <p className="mt-1 line-clamp-2 text-sm text-ink-500">{p.description}</p>}
       </div>
-      <div className="flex w-28 shrink-0 flex-col items-center gap-2">
-        {p.imageUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- tenant storage hosts vary per data plane
-          <img src={p.imageUrl} alt="" loading="lazy" className="size-24 rounded-lg object-cover" />
-        )}
+      <div className={cn("relative flex w-28 shrink-0 flex-col items-center", p.imageUrl ? "pb-3" : "justify-center")}>
+        {p.imageUrl && <Photo src={p.imageUrl} name={p.name} className="size-28 rounded-xl" />}
         {unavailable ? (
-          <span className="text-xs font-medium text-ink-500">{unavailable}</span>
+          <span className={cn("text-xs font-medium text-ink-500", p.imageUrl && "absolute -bottom-1 rounded-md bg-white px-2 py-1 shadow-card")}>{unavailable}</span>
         ) : canOrder ? (
-          <Button size="sm" variant="secondary" className="w-24" onClick={onAdd} aria-label={`Add ${p.name}`}>
+          <Button size="sm" variant="secondary" onClick={onAdd} aria-label={`Add ${p.name}`}
+            className={cn("w-24 font-semibold text-brand-700", p.imageUrl && "absolute -bottom-1 bg-white shadow-card hover:bg-cream-50")}>
             {inCart > 0 ? `Add · ${inCart}` : "Add"}
           </Button>
         ) : null}

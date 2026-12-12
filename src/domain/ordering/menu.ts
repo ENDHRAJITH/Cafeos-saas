@@ -10,7 +10,7 @@ import { inTimeWindow, previousWeekday, toMinutes, type LocalNow } from "./clock
 export type FoodType = "veg" | "non_veg" | "egg" | "vegan";
 
 export type RawCatalogue = {
-  categories: { id: string; parent_id: string | null; name: string; description: string | null; sort_order: number }[];
+  categories: { id: string; parent_id: string | null; name: string; description: string | null; sort_order: number; image_path?: string | null }[];
   products: {
     id: string; category_id: string; name: string; description: string | null; image_path: string | null;
     base_price_minor: number; food_type: FoodType; is_available: boolean; is_featured: boolean;
@@ -50,7 +50,7 @@ export type MenuProduct = {
   unavailable: Unavailable | null;
 };
 
-export type MenuCategory = { id: string; name: string; description: string | null; products: MenuProduct[] };
+export type MenuCategory = { id: string; name: string; description: string | null; imagePath: string | null; products: MenuProduct[] };
 
 export type Menu = { open: boolean; categories: MenuCategory[]; products: Map<string, MenuProduct> };
 
@@ -157,6 +157,7 @@ export function buildMenu(raw: RawCatalogue, now: LocalNow): Menu {
     id: c.id,
     name: c.parent_id ? `${categories.get(c.parent_id)?.name ?? ""} · ${c.name}` : c.name,
     description: c.description,
+    imagePath: c.image_path ?? null,
     products: [...products.values()].filter((p) => p.categoryId === c.id)
       .sort((a, b) => byOrder(productOrder.get(a.id)!, productOrder.get(b.id)!)),
   })).filter((c) => c.products.length > 0);

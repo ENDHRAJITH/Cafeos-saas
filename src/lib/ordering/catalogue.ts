@@ -104,7 +104,7 @@ export async function loadBranchCatalogue(db: SupabaseClient, tenantId: string, 
     await Promise.all([
       db.from("business_profile").select("display_name, prices_include_tax, timezone, currency, logo_path").eq("tenant_id", t).maybeSingle(),
       db.from("branch_settings").select("accepts_qr_orders, accepts_takeaway, service_charge_bps").eq("tenant_id", t).eq("branch_id", b).maybeSingle(),
-      db.from("categories").select("id, parent_id, name, description, sort_order").eq("tenant_id", t).eq("is_active", true).is("deleted_at", null),
+      db.from("categories").select("id, parent_id, name, description, sort_order, image_path").eq("tenant_id", t).eq("is_active", true).is("deleted_at", null),
       db.from("products").select("id, category_id, name, description, image_path, base_price_minor, food_type, is_available, is_featured, tax_setting_id, kitchen_station_id, sort_order")
         .eq("tenant_id", t).is("deleted_at", null),
       db.from("product_variants").select("id, product_id, name, price_minor, is_default, sort_order").eq("tenant_id", t).eq("is_active", true),

@@ -147,6 +147,19 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   points and takes earned points back (never below 0). `adjust_loyalty_points` is the only staff write to the
   ledger from the app. No new tables (still 77).
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
+- **Inventory & purchasing (Phase 8)**: `authenticated` lost insert/update/delete on `stock_adjustments`,
+  `stock_adjustment_items`, `purchase_orders`, `purchase_order_items`, `goods_receipts`, `goods_receipt_items`,
+  `recipes`, `recipe_ingredients` and `stock_batches`. Writes go through security-definer functions that re-check
+  permission and branch access: `post_stock_adjustment` (count/wastage/damage/expiry/correction; wastage can't
+  exceed stock on hand), `save_recipe` (new version each save), `save_purchase_order` (drafts only; totals computed
+  in SQL), `set_purchase_order_status` (submit/approve/cancel/close), `receive_goods` (PO must be approved, lines and
+  supplier/branch must match, no over-receipt; writes batches, `purchase_receipt` movements in the stock unit and the
+  PO status) and `set_inventory_settings`. `app.next_doc_number` gives `PO-0001`/`GRN-0001` per tenant under an
+  advisory lock. New view `ingredient_stock_levels` (security invoker, so RLS applies): one row per ingredient ×
+  branch with quantity and `is_low`. Ingredients, suppliers, expenses and expense categories are still written
+  directly under RLS. No new tables (still 77).
+- **Menu photos**: `products.image_path` / `categories.image_path` hold either a Supabase Storage path
+  (`<tenant id>/products/<uuid>.jpg`) or a Cloudinary reference `cld:<cloud>/v<version>/<public id>.<format>`.
 
 ## Control-plane schema
 

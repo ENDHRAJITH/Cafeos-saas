@@ -114,6 +114,19 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
   audit-logged. Cashiers can look customers up (`customers.view`) but can't change points, offers or notes.
 - Customer search input is reduced to digits/letters before it reaches the PostgREST filter.
 
+## Inventory, purchasing and photos (Phase 8)
+
+- Stock, recipes, purchase orders and goods receipts can't be written directly through the API; only the Phase 8
+  functions can, and each re-checks the permission (`inventory.manage`, `recipes.manage`, `purchases.manage`,
+  `purchases.approve`) and branch access. PO totals, unit conversion and costs are computed in the database, not
+  taken from the browser.
+- Approval is separate from ordering: a manager can create and receive POs but not approve them by default.
+- Cloudinary: `CLOUDINARY_URL` (with the API secret) is read only on the server; uploads are signed there. The
+  browser never receives the secret or an upload preset. Files are type-checked by their bytes, size-limited, named
+  with a random UUID under `cafeos/<tenant id>/…`, uploaded with `overwrite=false`, and deletes are limited to the
+  business's own folder. `CLOUDINARY_API_BASE` is ignored in production builds unless
+  `CLOUDINARY_ALLOW_TEST_API=true` (testing only), so a bad env value can't send uploads elsewhere.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Armchair, Building2, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, MessageCircle, Percent, Gift, Tag, Contact, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
+import { Armchair, Building2, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, MessageCircle, Percent, Gift, Tag, Contact, Boxes, Truck, Receipt, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
 import { NavLink } from "@/components/shell/nav-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,10 @@ function navItems(ctx: StaffContext, base: string): NavItem[] {
     ctx.can("pos.close_day") && { href: `${base}/day-close`, label: "Day close", icon: CalendarCheck },
     ctx.can("customers.view") && { href: `${base}/customers`, label: "Customers", icon: Contact },
     ctx.can("loyalty.manage") && { href: `${base}/offers`, label: "Offers & coupons", icon: Tag },
+    ctx.can("inventory.view") && { href: `${base}/inventory`, label: "Inventory", icon: Boxes },
+    ctx.can("purchases.view") ? { href: `${base}/purchases`, label: "Purchasing", icon: Truck }
+      : ctx.can("suppliers.view") && { href: `${base}/purchases/suppliers`, label: "Suppliers", icon: Truck },
+    ctx.can("expenses.view") && { href: `${base}/expenses`, label: "Expenses", icon: Receipt },
     ctx.can("menu.view") && { href: `${base}/menu`, label: "Menu", icon: UtensilsCrossed },
     ctx.can("tables.view") && { href: `${base}/tables`, label: "Tables & QR", icon: Armchair },
     ctx.can("staff.view") && { href: `${base}/staff`, label: "Staff", icon: Users },

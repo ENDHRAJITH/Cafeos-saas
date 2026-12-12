@@ -118,8 +118,8 @@ export async function uploadProductImage(slug: string, productId: string, _prev:
     const up = await uploadMenuImage(ctx.db, ctx.tenant.id, "products", fd.get("image"));
     if (!up.ok) throw new ActionError(up.message);
     const res = await ctx.db.from("products").update({ image_path: up.path }).eq("tenant_id", ctx.tenant.id).eq("id", productId).select("id").single();
-    if (res.error) { await removeMenuImage(ctx.db, up.path); check(res); }
-    await removeMenuImage(ctx.db, product?.image_path ?? null);
+    if (res.error) { await removeMenuImage(ctx.db, ctx.tenant.id, up.path); check(res); }
+    await removeMenuImage(ctx.db, ctx.tenant.id, product?.image_path ?? null);
     return "Photo updated.";
   });
 }
@@ -128,8 +128,29 @@ export async function removeProductImage(slug: string, productId: string): Promi
   return tenantAction(slug, "menu.manage", async (ctx) => {
     const { data: product } = check(await ctx.db.from("products").select("image_path").eq("tenant_id", ctx.tenant.id).eq("id", productId).single());
     check(await ctx.db.from("products").update({ image_path: null }).eq("tenant_id", ctx.tenant.id).eq("id", productId).select("id").single());
-    await removeMenuImage(ctx.db, product?.image_path ?? null);
+    await removeMenuImage(ctx.db, ctx.tenant.id, product?.image_path ?? null);
     return "Photo removed.";
+  });
+}
+
+export async function uploadCategoryImage(slug: string, categoryId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  return tenantAction(slug, "menu.manage", async (ctx) => {
+    const { data: cat } = check(await ctx.db.from("categories").select("image_path").eq("tenant_id", ctx.tenant.id).eq("id", categoryId).single());
+    const up = await uploadMenuImage(ctx.db, ctx.tenant.id, "categories", fd.get("image"));
+    if (!up.ok) throw new ActionError(up.message);
+    const res = await ctx.db.from("categories").update({ image_path: up.path }).eq("tenant_id", ctx.tenant.id).eq("id", categoryId).select("id").single();
+    if (res.error) { await removeMenuImage(ctx.db, ctx.tenant.id, up.path); check(res); }
+    await removeMenuImage(ctx.db, ctx.tenant.id, cat?.image_path ?? null);
+    return "Category picture updated.";
+  });
+}
+
+export async function removeCategoryImage(slug: string, categoryId: string): Promise<FormState> {
+  return tenantAction(slug, "menu.manage", async (ctx) => {
+    const { data: cat } = check(await ctx.db.from("categories").select("image_path").eq("tenant_id", ctx.tenant.id).eq("id", categoryId).single());
+    check(await ctx.db.from("categories").update({ image_path: null }).eq("tenant_id", ctx.tenant.id).eq("id", categoryId).select("id").single());
+    await removeMenuImage(ctx.db, ctx.tenant.id, cat?.image_path ?? null);
+    return "Picture removed.";
   });
 }
 
