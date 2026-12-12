@@ -77,8 +77,29 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 }
 
 export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: ResolvedQr, now = new Date()): Promise<StoreFront> {
+  const c = await loadBranchCatalogue(db, tenantId, qr.branchId, qr.branchTimezone, now);
+  return {
+    businessName: c.businessName, currency: c.currency, logoPath: c.logoPath, upiEnabled: c.upiEnabled,
+    acceptsOrders: !!c.branchSettings && (qr.kind === "table" ? c.branchSettings.accepts_qr_orders : c.branchSettings.accepts_takeaway),
+    settings: c.settings, menu: c.menu,
+  };
+}
+
+export type BranchCatalogue = {
+  businessName: string; currency: string; logoPath: string | null; upiEnabled: boolean; timezone: string;
+  branchSettings: { accepts_qr_orders: boolean; accepts_takeaway: boolean; service_charge_bps: number } | null;
+  settings: CartSettings; menu: Menu;
+};
+
+/**
+ * The priced menu of one branch: the single source of prices, tax and service
+ * charge for QR checkout and POS billing. Callers must pass a client that can
+ * read the whole catalogue (the service role) and must have authorized the
+ * request for this tenant and branch first.
+ */
+export async function loadBranchCatalogue(db: SupabaseClient, tenantId: string, branchId: string, branchTimezone: string | null, now = new Date()): Promise<BranchCatalogue> {
   const t = tenantId;
-  const b = qr.branchId;
+  const b = branchId;
   const [profile, branchSettings, categories, products, variants, productAddons, addonGroups, addons, overrides, availability, taxes, hours, payments] =
     await Promise.all([
       db.from("business_profile").select("display_name, prices_include_tax, timezone, currency, logo_path").eq("tenant_id", t).maybeSingle(),
@@ -115,16 +136,16 @@ export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: R
     taxes: must(taxes, "tax rates"),
     hours: must(hours, "business hours"),
   };
-  const timezone = qr.branchTimezone || p?.timezone || "Asia/Kolkata";
+  const timezone = branchTimezone || p?.timezone || "Asia/Kolkata";
   const menu = buildMenu(raw, localNow(now, timezone));
-  const acceptsOrders = !!s && (qr.kind === "table" ? s.accepts_qr_orders : s.accepts_takeaway);
 
   return {
     businessName: p?.display_name ?? "",
     currency: p?.currency ?? "INR",
     logoPath: p?.logo_path ?? null,
-    acceptsOrders,
     upiEnabled: must<{ upi_enabled: boolean } | null>(payments, "payment settings")?.upi_enabled ?? false,
+    timezone,
+    branchSettings: s,
     settings: { pricesIncludeTax: p?.prices_include_tax ?? false, serviceChargeBps: s?.service_charge_bps ?? 0 },
     menu,
   };

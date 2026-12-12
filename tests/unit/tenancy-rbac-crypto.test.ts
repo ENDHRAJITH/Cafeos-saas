@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isValidSlug, resolveHost, slugify } from "@/domain/tenancy/host";
@@ -30,9 +30,15 @@ describe("tenant host resolution", () => {
 
 describe("RBAC", () => {
   it("TypeScript permission list matches the database catalogue", () => {
-    const sql = readFileSync(path.join(__dirname, "../../supabase/tenant/migrations/20261210000800_seed_bootstrap_storage.sql"), "utf8");
-    const block = sql.slice(sql.indexOf("insert into public.permissions"), sql.indexOf("on conflict (key)"));
-    const keys = [...block.matchAll(/\('([a-z_]+\.[a-z_]+)'/g)].map((m) => m[1]).sort();
+    // Every migration that adds to the catalogue: "insert into public.permissions ... on conflict (key)".
+    const dir = path.join(__dirname, "../../supabase/tenant/migrations");
+    const keys = readdirSync(dir).filter((f) => f.endsWith(".sql")).flatMap((f) => {
+      const sql = readFileSync(path.join(dir, f), "utf8");
+      const start = sql.indexOf("insert into public.permissions");
+      if (start < 0) return [];
+      const block = sql.slice(start, sql.indexOf("on conflict (key)", start));
+      return [...block.matchAll(/\('([a-z_]+\.[a-z_]+)'/g)].map((m) => m[1]);
+    }).sort();
     expect([...PERMISSIONS].sort()).toEqual(keys);
   });
   it("owners have every permission; others only granted ones", () => {

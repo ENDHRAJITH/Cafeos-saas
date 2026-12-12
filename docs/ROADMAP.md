@@ -120,9 +120,35 @@ a second order rejected as "Not received", the customer asked to pay again, then
 
 ## Phase 5: POS + kitchen display
 
-- POS billing with split/cash/UPI payments and day close.
-- KDS on Realtime `kitchen_tickets`: station filters, timers, ready/bump.
-- Order-ready modes: counter screen, table delivery and WhatsApp.
+Verified with unit tests, the SQL suite, a production build and a browser run against the local stack: a cashier
+bills 2 × chai + a sandwich as takeaway, splits ₹100 cash (₹500 handed over, ₹400 change shown) + ₹192.50 UPI,
+prints the receipt (CGST/SGST lines, both payments); a dine-in pay-later bill on T01; the owner's kitchen screen
+moves the ticket Accept → Cooking → Ready, the customer display shows it as ready, "Picked up" completes it; the day
+is closed with an opening float and a cash count (shortage shown). The cashier sees no Day close or Payments pages
+and no kitchen buttons.
+
+| Area | Status | Notes |
+|---|---|---|
+| POS billing (`/pos`) | Done | Item grid with search and categories, sizes/extras sheet, dine-in (table) / takeaway / counter, customer + note |
+| Server-side POS pricing | Done | Same catalogue and `priceCart` as QR orders; the screen sends identifiers only; `create_pos_order` is service-role only and re-authorizes the cashier |
+| Payments at the counter | Done | Cash / UPI / card, split up to 4 ways, must equal the total exactly; cash change calculator |
+| Pay later from the POS | Done | Order goes to the kitchen unpaid; paid later from the Orders board |
+| Printable receipt | Done | 80 mm layout, GSTIN, CGST/SGST split from the tax rate's components, payments, receipt footer |
+| Kitchen display (`/kitchen`) | Done | New / Cooking / Ready columns, station filter, minutes since confirmed (amber 10, red 20), optional chime, no prices |
+| Customer "ready" display (`/display`) | Done | Order numbers only, for a TV at the counter |
+| Day close (`/day-close`) | Done | Totals computed by the database; opening float + counted cash; difference stored; one close per branch per day; cannot be edited; audited; new `pos.close_day` permission (admin, manager) |
+| Live updates | **Polling** | KDS and display refresh every 5 s; Supabase Realtime is not wired yet |
+
+### Not done in Phase 5 (carried forward)
+
+- Supabase Realtime subscriptions for the KDS (polling works but costs more requests).
+- POS PIN switching between cashiers on a shared terminal (PINs can be set since Phase 2; using them is not built).
+- Manual discounts at the POS (`discounts.apply`) and coupons (Phase 7).
+- Refunds and voiding paid bills; payments recorded after a day is closed still count towards that day's orders.
+- Item-level kitchen status (bump single items); tickets move as a whole.
+- Thermal printer integration (ESC/POS); receipts print through the browser.
+- Order-ready WhatsApp messages (Phase 6) and "table delivery" mode.
+- Offline billing.
 
 ## Phase 6: WhatsApp Cloud API
 

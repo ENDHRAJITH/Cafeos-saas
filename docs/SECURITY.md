@@ -75,6 +75,17 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
 - The UPI ID is not a secret (customers see it), so it is stored in `payment_settings`, not `private.secrets`.
   Gateway keys, when a gateway is added, will go in `private.secrets`.
 
+## POS, kitchen and day close (Phase 5)
+
+- The POS screen sends identifiers, quantities and payment split only. The server prices the bill from the branch
+  catalogue (read with the service role after `assertStaff`), and the database function, callable only by the
+  service role, re-checks the cashier's permissions as that cashier. A cashier cannot call it with made-up prices.
+- Kitchen staff read `kitchen_tickets` only: no prices, totals or customer phone numbers. Their buttons read the
+  ticket's status, and `transition_order` checks the permission for each target status.
+- The customer display shows order numbers only.
+- Day-close rows are computed in the database, cannot be edited or deleted, and are audited. Closing needs the new
+  `pos.close_day` permission.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

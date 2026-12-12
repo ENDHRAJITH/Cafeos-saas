@@ -19,22 +19,26 @@ export function normalisePhone(input: string): string | null {
 
 export const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{20,64}$/;
 
+export const cartLinesSchema = z.array(z.object({
+  productId: z.uuid(),
+  variantId: z.uuid().nullable(),
+  addonIds: z.array(z.uuid()).max(30),
+  quantity: z.number().int().min(1).max(MAX_QTY),
+  notes: z.string().max(MAX_LINE_NOTE).nullable().optional(),
+})).min(1, "Your cart is empty.").max(MAX_LINES);
+
+const phoneField = z.string().max(20).transform((v, ctx) => {
+  const p = normalisePhone(v);
+  if (p === "invalid") { ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile number" }); return z.NEVER; }
+  return p;
+});
+
 export const checkoutSchema = z.object({
   idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_RE),
   expectedTotal: z.number().int().nonnegative(),
-  lines: z.array(z.object({
-    productId: z.uuid(),
-    variantId: z.uuid().nullable(),
-    addonIds: z.array(z.uuid()).max(30),
-    quantity: z.number().int().min(1).max(MAX_QTY),
-    notes: z.string().max(MAX_LINE_NOTE).nullable().optional(),
-  })).min(1, "Your cart is empty.").max(MAX_LINES),
+  lines: cartLinesSchema,
   customerName: z.string().trim().min(1, "Please tell us your name").max(60, "Keep your name under 60 characters"),
-  customerPhone: z.string().max(20).transform((v, ctx) => {
-    const p = normalisePhone(v);
-    if (p === "invalid") { ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile number" }); return z.NEVER; }
-    return p;
-  }),
+  customerPhone: phoneField,
   notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
   updatesConsent: z.boolean(),
   offersConsent: z.boolean(),
@@ -54,3 +58,23 @@ export const CONSENT_WORDING = {
 export const upiClaimSchema = z.object({
   reference: z.string().max(60).transform((s) => s.replace(/\s+/g, "").toUpperCase()).refine((s) => s === "" || UPI_REFERENCE_RE.test(s), "Enter the 12-digit UPI reference (UTR) or leave it blank"),
 });
+
+/** POS bill as the cashier's screen sends it: identifiers, quantities and how it was paid. Never prices. */
+export const POS_METHODS = ["cash", "upi", "card"] as const;
+export const posOrderSchema = z.object({
+  branchId: z.uuid(),
+  idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_RE),
+  expectedTotal: z.number().int().nonnegative(),
+  orderType: z.enum(["dine_in", "takeaway", "counter"]),
+  tableId: z.uuid().nullable(),
+  lines: cartLinesSchema,
+  customerName: z.string().trim().max(60, "Keep the name under 60 characters").default(""),
+  customerPhone: phoneField,
+  notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
+  payments: z.array(z.object({
+    method: z.enum(POS_METHODS),
+    amountMinor: z.number().int().positive().max(10_000_000_00),
+  })).max(4, "Split across at most 4 payments"),
+}).refine((v) => v.orderType === "dine_in" || v.tableId === null, { path: ["tableId"], message: "Only dine-in orders have a table" });
+
+export type PosOrderInput = z.input<typeof posOrderSchema>;

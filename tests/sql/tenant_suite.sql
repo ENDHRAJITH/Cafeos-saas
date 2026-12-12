@@ -855,4 +855,98 @@ select tst.expect_error($q$insert into public.payments (tenant_id, branch_id, or
   'even owners cannot write payments directly');
 commit;
 
+
+-- -----------------------------------------------------------------------------
+-- Phase 5: POS billing and day close
+-- -----------------------------------------------------------------------------
+create function tst.main_branch() returns uuid language sql as $$
+  select id from public.branches where tenant_id = '00000000-0000-0000-0000-00000000000a' and code = 'MAIN'
+$$;
+grant execute on function tst.main_branch() to service_role, authenticated;
+create function tst.pos_order(p_qty int, p_type text default 'takeaway', p_table uuid default null) returns jsonb language sql as $$
+  select tst.qr_order(p_qty) || jsonb_build_object('order_type', p_type, 'table_id', p_table, 'customer_name', 'Walk-in', 'customer_phone', null)
+$$;
+grant execute on function tst.pos_order(int, text, uuid) to service_role;
+
+begin;
+set local role service_role;
+-- kitchen staff have no pos.use
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000002',
+  tst.main_branch(), 'pos-test-key-00000000000k', tst.pos_order(1), tst.qr_items(1))$q$, '42501', 'kitchen staff cannot bill at the POS');
+-- an owner of another tenant is nobody here
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-000000000001',
+  tst.main_branch(), 'pos-test-key-00000000000x', tst.pos_order(1), tst.qr_items(1))$q$, '42501', 'another tenant''s owner cannot bill here');
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-00000000000y', tst.pos_order(1), tst.qr_items(1),
+  '[{"method":"cash","amount_minor":10000}]')$q$, '23514', 'payments must cover the bill exactly');
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-00000000000z', tst.pos_order(1), tst.qr_items(1),
+  '[{"method":"wallet","amount_minor":15750}]')$q$, '23514', 'POS takes cash, UPI or card only');
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-00000000000w', tst.pos_order(1, 'takeaway', 'e000000a-0000-0000-0000-000000000005'), tst.qr_items(1))$q$,
+  '23514', 'only dine-in orders take a table');
+select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-000000000001', tst.pos_order(2), tst.qr_items(2),
+  '[{"method":"cash","amount_minor":20000},{"method":"upi","amount_minor":11500}]');
+select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-000000000001', tst.pos_order(2), tst.qr_items(2),
+  '[{"method":"cash","amount_minor":20000},{"method":"upi","amount_minor":11500}]');
+select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-000000000002', tst.pos_order(1, 'dine_in', 'e000000a-0000-0000-0000-000000000005'), tst.qr_items(1));
+commit;
+
+do $$ begin
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'pos-test-key-000000000001'), 1, 'POS retry with the same key creates one order');
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'pos-test-key-000000000001' and source = 'pos'
+                   and status = 'confirmed' and payment_status = 'paid' and created_by = 'a0000000-0000-0000-0000-000000000003'), 1,
+                 'paid POS order is confirmed, paid and attributed to the cashier');
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pos-test-key-000000000001' and p.status = 'captured' and p.verification_source = 'manual'), 2,
+                 'split payment stored as two captured payments');
+  perform tst.eq((select count(*) from public.kitchen_tickets k join public.orders o on o.id = k.order_id
+                   where o.idempotency_key in ('pos-test-key-000000000001', 'pos-test-key-000000000002')), 2, 'POS orders reach the kitchen');
+  perform tst.eq((select count(*) from public.orders o join public.table_sessions s on s.id = o.table_session_id
+                   where o.idempotency_key = 'pos-test-key-000000000002' and o.payment_status = 'unpaid' and s.status = 'open'), 1,
+                 'pay-later dine-in POS order joins the table session');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'order.pos_created'), 2, 'POS orders audited');
+end $$;
+
+-- direct calls from a cashier's own session are refused (prices must come from the server)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'pos-test-key-00000000000v', tst.pos_order(1), tst.qr_items(1))$q$, '42501', 'cashiers cannot call the POS function directly');
+-- day close: cashier has no pos.close_day
+select tst.expect_error($q$select public.close_business_day(tst.main_branch(), current_date, 0, 0)$q$, '42501', 'cashier cannot close the day');
+select tst.expect_error($q$select public.preview_business_day(tst.main_branch(), current_date)$q$, '42501', 'cashier cannot preview the day close');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_error($q$select public.close_business_day(tst.main_branch(), current_date + 2, 0, 0)$q$, '23514', 'a future day cannot be closed');
+select public.close_business_day(tst.main_branch(), (select business_date from public.orders where idempotency_key = 'pos-test-key-000000000001'),
+                                 50000, 70000, 'test close');
+select tst.expect_error($q$select public.close_business_day(tst.main_branch(), (select business_date from public.orders where idempotency_key = 'pos-test-key-000000000001'), 0, 0)$q$,
+  '23505', 'a day can be closed only once');
+select tst.expect_error($q$update public.day_closings set counted_cash_minor = 1$q$, '42501', 'day closings cannot be edited');
+commit;
+
+do $$
+declare d public.day_closings; v_cash bigint;
+begin
+  select * into d from public.day_closings where notes = 'test close';
+  select coalesce(sum(p.amount_minor), 0) into v_cash from public.payments p join public.orders o on o.id = p.order_id
+   where o.branch_id = d.branch_id and o.business_date = d.business_date and p.method = 'cash' and p.status = 'captured';
+  perform tst.eq(d.expected_cash_minor, 50000 + v_cash, 'expected cash = opening float + cash taken');
+  perform tst.eq(d.difference_minor, 70000 - (50000 + v_cash), 'difference = counted - expected');
+  perform tst.eq(case when (d.payments->>'upi')::bigint >= 11500 then 1 else 0 end, 1, 'UPI takings included in the day close');
+  perform tst.eq(case when d.open_orders_count >= 1 then 1 else 0 end, 1, 'open orders are counted in the close');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'day.closed'), 1, 'day close audited');
+  perform tst.eq((select count(*) from public.role_permissions rp join public.roles r on r.id = rp.role_id
+                   where r.tenant_id = '00000000-0000-0000-0000-00000000000a' and rp.permission_key = 'pos.close_day'
+                     and r.key in ('admin', 'manager')), 2, 'pos.close_day granted to admin and manager');
+end $$;
+
 \echo 'tenant suite: OK'

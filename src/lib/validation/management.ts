@@ -253,3 +253,17 @@ export const paymentSettingsSchema = z.object({
   if (v.upiEnabled && v.upiVpa === "") ctx.addIssue({ code: "custom", path: ["upiVpa"], message: "Enter your UPI ID to turn on UPI payments" });
   if (v.upiEnabled && v.upiPayeeName === "") ctx.addIssue({ code: "custom", path: ["upiPayeeName"], message: "Enter the name customers should see" });
 });
+
+// ---------------------------------------------------------------------------
+// Day close
+// ---------------------------------------------------------------------------
+export const dayCloseSchema = z.object({
+  openingFloat: z.preprocess(blankIfMissing, z.string().transform((s, ctx) => {
+    if (s.trim() === "") return 0;
+    const v = parseMajorToMinor(s);
+    if (v === null) { ctx.addIssue({ code: "custom", message: "Enter an amount like 500 or 500.50" }); return z.NEVER; }
+    return v;
+  })),
+  countedCash: money,
+  notes: optionalText(500),
+});

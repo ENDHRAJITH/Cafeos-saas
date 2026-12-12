@@ -6,7 +6,7 @@
 export const PERMISSIONS = [
   "dashboard.view",
   "orders.view", "orders.create", "orders.update_status", "orders.cancel",
-  "pos.use", "discounts.apply",
+  "pos.use", "discounts.apply", "pos.close_day",
   "kitchen.view", "kitchen.update",
   "payments.view", "payments.record_manual", "payments.refund",
   "menu.view", "menu.manage",

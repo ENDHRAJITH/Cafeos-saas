@@ -17,7 +17,7 @@ Conventions used everywhere:
   `stock_movements`, `loyalty_transactions`, `customer_consents`, `platform_audit_logs`.
 - Soft state lives in enums with CHECKs; transitions are enforced in triggers.
 
-## Tenant schema (74 tables)
+## Tenant schema (75 tables)
 
 ```mermaid
 erDiagram
@@ -122,6 +122,11 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   one open (`created`) UPI claim per order. Customers' references are stored in `payments.customer_reference`.
   Nobody writes `payments` directly: claims, captures and rejections go through `claim_upi_payment`,
   `record_order_payment` and `reject_upi_claim`.
+- **POS (Phase 5)**: `create_pos_order` is service-role only so prices always come from the server's pricing; it
+  switches to the cashier's identity with `app.act_as` and re-checks their permissions. POS orders start `confirmed`
+  (straight to the kitchen); counter payments are captured with `verification_source = 'manual'` and must equal the
+  total. `day_closings` stores one append-only row per branch and business day; totals come from `app.day_summary`
+  (captured payments of that day's orders) and `difference_minor` is generated (counted − expected cash).
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, Printer } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
@@ -132,7 +132,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-lg font-semibold">#{o.order_number} · {where}</p>
-                      <p className="text-xs text-ink-500">{timeAgo(o.placed_at, now)} · {o.source === "qr" ? "QR order" : o.source.toUpperCase()}</p>
+                      <p className="text-xs text-ink-500">{timeAgo(o.placed_at, now)} · {o.source === "qr" ? "QR order" : o.source === "pos" ? "POS bill" : o.source.toUpperCase()}</p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <Badge tone={s.tone}>{s.label}</Badge>
@@ -152,7 +152,10 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                     ))}
                   </ul>
                   {o.notes && <p className="rounded-md bg-cream-100 p-2 text-sm">Note: {o.notes}</p>}
-                  <p className="text-sm font-semibold">{total}</p>
+                  <p className="flex items-center justify-between text-sm font-semibold">{total}
+                    <Link href={`/t/${slug}/orders/${o.id}/receipt`} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
+                      <Printer className="size-3.5" aria-hidden />Receipt</Link>
+                  </p>
                   {canTakePayment && o.payment_status === "pending" && claim && (
                     <div className="space-y-2 rounded-lg bg-warning-50 p-3 text-sm text-warning-800">
                       <p>
