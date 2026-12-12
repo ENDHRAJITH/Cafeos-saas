@@ -8,7 +8,8 @@
 2. **The browser is untrusted.** Prices, discounts, tax, table identity and payment amounts
    are computed or verified on the server. Order totals are checked by a DB constraint.
 3. **A redirect is not a payment.** Orders reach `confirmed` only through server-side payment
-   verification (signature + provider fetch) or an authorized cashier action, never through
+   verification (signature + provider fetch, once a gateway exists) or an authorized staff action (cash, card, or a
+   direct-UPI payment the staff member checked), never through
    the public `transition_order` RPC.
 4. **Least privilege for keys.**
 
@@ -61,6 +62,18 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
   secret checkout key, compared in constant time.
 - Consent is recorded only when the customer ticks a box, with the exact wording, IP and user agent as evidence.
 - Unpaid orders reach the kitchen only after a staff member confirms them (unless the branch turns that off).
+
+## Payments (Phase 4: direct UPI)
+
+- The UPI link and QR are built on the server from the stored order total; the browser cannot change the amount.
+- A customer's "I've paid" is only a claim (`payment_status = pending`). It never confirms the order or marks it
+  paid. Only a staff member with `payments.record_manual` and access to the branch can capture it, after checking
+  their UPI app or bank. A DB constraint forbids capturing a `upi_direct` payment without manual verification.
+- Claims need the order id plus the secret checkout key (checked again in the database) and are rate-limited.
+- Every capture, rejection and settings change is audited. Payments cannot be inserted or updated directly, even by
+  owners.
+- The UPI ID is not a secret (customers see it), so it is stored in `payment_settings`, not `private.secrets`.
+  Gateway keys, when a gateway is added, will go in `private.secrets`.
 
 ## Platform staff and tenant data
 

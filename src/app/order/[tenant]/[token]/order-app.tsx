@@ -44,7 +44,7 @@ function useStored<T>(key: string, fallback: T): [T, (update: (cur: T) => T | nu
 }
 type Props = {
   slug: string; token: string; businessName: string; where: string; branchName: string;
-  open: boolean; acceptsOrders: boolean; settings: CartSettings; currency: string; categories: ClientCategory[];
+  open: boolean; acceptsOrders: boolean; upiEnabled: boolean; settings: CartSettings; currency: string; categories: ClientCategory[];
 };
 
 const sameChoice = (a: CartLineInput, b: CartLineInput) =>
@@ -441,7 +441,7 @@ function CartSheet(props: Props & {
         <label className="flex gap-3 text-sm"><input type="checkbox" checked={updates} onChange={(e) => setUpdates(e.target.checked)} className="mt-0.5 size-4 accent-brand-700" />{CONSENT_WORDING.updates}</label>
         <label className="flex gap-3 text-sm"><input type="checkbox" checked={offers} onChange={(e) => setOffers(e.target.checked)} className="mt-0.5 size-4 accent-brand-700" />{CONSENT_WORDING.offers}</label>
         <p className="rounded-lg bg-cream-100 p-3 text-sm text-ink-700">
-          <strong>Payment:</strong> pay at the counter or to our staff. Online payment isn&apos;t available yet.
+          <strong>Payment:</strong> {props.upiEnabled ? "after placing your order you can pay by UPI, or pay at the counter." : "pay at the counter or to our staff."}
         </p>
         {result && (
           <p role="alert" className="flex gap-2 rounded-lg border border-danger-600/30 bg-danger-50 p-3 text-sm text-danger-700">

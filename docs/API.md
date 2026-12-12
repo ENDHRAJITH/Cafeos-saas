@@ -35,6 +35,9 @@ validates input with zod (`src/lib/validation/`).
 | `placeQrOrder` | `app/order/[tenant]/[token]/actions.ts` | Public. Rate-limited; tenant from the URL, table from the QR token; prices from the server |
 | `confirmOrder` / `advanceOrder` / `cancelOrder` | `app/t/[tenant]/(app)/orders/actions.ts` | `orders.update_status` / `kitchen.update` or `orders.update_status` / `orders.cancel`, plus branch access in the DB |
 | `clearTable` | `app/t/[tenant]/(app)/tables/actions.ts` | `tables.manage` |
+| `savePaymentSettings` | `app/t/[tenant]/(app)/settings/payments/actions.ts` | `settings.manage`, and RLS |
+| `recordPayment` / `rejectPaymentClaim` | `app/t/[tenant]/(app)/orders/actions.ts` | `payments.record_manual`, plus branch access in the DB |
+| `claimUpiPaid` | `app/order/[tenant]/o/[id]/actions.ts` | Public. Needs the order id + secret checkout key; rate-limited 30/10 min per IP and 6/10 min per order; only records a claim |
 
 All tenant actions go through `tenantAction()` (`src/lib/tenant-action.ts`), which loads the
 staff context, checks the permission and maps database errors to safe messages.
@@ -53,8 +56,11 @@ staff context, checks the permission and maps database errors to safe messages.
 | `set_business_hours(branch, hours)` | authenticated | `settings.manage` + branch access |
 | `rotate_table_qr(table, token)` | authenticated | `tables.manage` + branch access |
 | `create_qr_order(tenant, qr_token, idempotency_key, order, items, consent)` | service_role | Atomic, idempotent QR order: customer, consents, table session, order, items, extras |
-| `confirm_unpaid_order(order)` | authenticated | `orders.update_status` + branch access; pending_payment → confirmed, stays unpaid; audited |
+| `confirm_unpaid_order(order)` | authenticated | `orders.update_status` + branch access; pending_payment → confirmed for `unpaid` / `failed` orders (not while a UPI claim is open), payment status unchanged; audited |
 | `close_table_session(table)` | authenticated | `tables.manage` + branch access; refused while the session has open orders |
+| `claim_upi_payment(tenant, order, order_key, reference)` | service_role | Customer "I've paid": one open `upi_direct` claim per order, `payment_status` → `pending`; never captures |
+| `record_order_payment(order, method)` | authenticated | `payments.record_manual` + branch access; cash / upi / card; captures the open UPI claim (or closes it); paid `pending_payment` orders are confirmed; audited |
+| `reject_upi_claim(order, reason)` | authenticated | `payments.record_manual` + branch access; claim → failed (`not_received`), order `payment_status` → `failed`; audited |
 
 ## Control-plane RPCs
 

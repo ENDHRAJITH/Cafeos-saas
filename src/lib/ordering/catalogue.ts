@@ -65,6 +65,8 @@ export type StoreFront = {
   currency: string;
   logoPath: string | null;
   acceptsOrders: boolean;
+  /** Customers can pay to the business UPI ID after ordering (staff still confirm it). */
+  upiEnabled: boolean;
   settings: CartSettings;
   menu: Menu;
 };
@@ -77,7 +79,7 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: ResolvedQr, now = new Date()): Promise<StoreFront> {
   const t = tenantId;
   const b = qr.branchId;
-  const [profile, branchSettings, categories, products, variants, productAddons, addonGroups, addons, overrides, availability, taxes, hours] =
+  const [profile, branchSettings, categories, products, variants, productAddons, addonGroups, addons, overrides, availability, taxes, hours, payments] =
     await Promise.all([
       db.from("business_profile").select("display_name, prices_include_tax, timezone, currency, logo_path").eq("tenant_id", t).maybeSingle(),
       db.from("branch_settings").select("accepts_qr_orders, accepts_takeaway, service_charge_bps").eq("tenant_id", t).eq("branch_id", b).maybeSingle(),
@@ -93,6 +95,7 @@ export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: R
         .eq("tenant_id", t).or(`branch_id.is.null,branch_id.eq.${b}`),
       db.from("tax_settings").select("id, rate_bps, is_default").eq("tenant_id", t).eq("is_active", true),
       db.from("business_hours").select("weekday, opens_at, closes_at, is_closed").eq("tenant_id", t).eq("branch_id", b),
+      db.from("payment_settings").select("upi_enabled").eq("tenant_id", t).maybeSingle(),
     ]);
 
   type Profile = { display_name: string; prices_include_tax: boolean; timezone: string; currency: string; logo_path: string | null };
@@ -121,6 +124,7 @@ export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: R
     currency: p?.currency ?? "INR",
     logoPath: p?.logo_path ?? null,
     acceptsOrders,
+    upiEnabled: must<{ upi_enabled: boolean } | null>(payments, "payment settings")?.upi_enabled ?? false,
     settings: { pricesIncludeTax: p?.prices_include_tax ?? false, serviceChargeBps: s?.service_charge_bps ?? 0 },
     menu,
   };

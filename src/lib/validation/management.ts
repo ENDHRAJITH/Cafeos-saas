@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseMajorToMinor } from "@/domain/money";
+import { VPA_RE } from "@/domain/payments/upi";
 import { emailField } from "./tenant";
 
 // ---------------------------------------------------------------------------
@@ -237,4 +238,18 @@ export const pinSchema = z.object({
 export const roleSchema = z.object({
   name: text(60).min(2, "Enter a name"),
   description: optionalText(200),
+});
+
+// ---------------------------------------------------------------------------
+// Payments (direct UPI)
+// ---------------------------------------------------------------------------
+export const paymentSettingsSchema = z.object({
+  upiEnabled: z.boolean(),
+  upiVpa: z.preprocess(blankIfMissing, z.string().trim().toLowerCase().max(130)),
+  upiPayeeName: z.preprocess(blankIfMissing, z.string().trim().max(50)),
+}).superRefine((v, ctx) => {
+  if (v.upiVpa !== "" && !VPA_RE.test(v.upiVpa)) ctx.addIssue({ code: "custom", path: ["upiVpa"], message: "Enter a UPI ID like yourcafe@okaxis" });
+  if (v.upiPayeeName !== "" && v.upiPayeeName.length < 2) ctx.addIssue({ code: "custom", path: ["upiPayeeName"], message: "At least 2 characters" });
+  if (v.upiEnabled && v.upiVpa === "") ctx.addIssue({ code: "custom", path: ["upiVpa"], message: "Enter your UPI ID to turn on UPI payments" });
+  if (v.upiEnabled && v.upiPayeeName === "") ctx.addIssue({ code: "custom", path: ["upiPayeeName"], message: "Enter the name customers should see" });
 });

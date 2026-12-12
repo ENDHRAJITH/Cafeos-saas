@@ -12,8 +12,8 @@ import { requireStaff } from "@/lib/auth/tenant";
 import { formatMoney } from "@/domain/money";
 import { cn, requestTime } from "@/lib/utils";
 import { loadBranchScope } from "../tables/data";
-import { advanceOrder, confirmOrder } from "./actions";
-import { CancelOrder } from "./cancel-order";
+import { advanceOrder, confirmOrder, recordPayment } from "./actions";
+import { CancelOrder, RejectPaymentClaim } from "./cancel-order";
 
 export default function OrdersPage({ params, searchParams }: PageProps<"/t/[tenant]/orders">) {
   return (
@@ -27,6 +27,7 @@ type OrderRow = {
   id: string; order_number: number; status: string; payment_status: string; order_type: string; source: string;
   customer_name: string | null; customer_phone: string | null; notes: string | null; placed_at: string; total_minor: number;
   restaurant_tables: { label: string } | null;
+  payments: { id: string; status: string; provider: string | null; customer_reference: string | null; claimed_at: string | null }[];
   order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null;
     order_item_addons: { addon_name: string }[] }[];
 };
@@ -47,7 +48,20 @@ const NEXT_LABEL: Record<string, { label: string; perm: "kitchen.update" | "orde
   preparing: { label: "Mark ready", perm: "kitchen.update" },
   ready: { label: "Complete", perm: "orders.update_status" },
 };
+const PAYMENT: Record<string, { tone: BadgeTone; label: string }> = {
+  paid: { tone: "success", label: "Paid" },
+  unpaid: { tone: "neutral", label: "Unpaid" },
+  pending: { tone: "warning", label: "UPI claimed" },
+  failed: { tone: "danger", label: "Payment not found" },
+  partially_refunded: { tone: "neutral", label: "Part refunded" },
+  refunded: { tone: "neutral", label: "Refunded" },
+};
 const ACTIVE = ["pending_payment", "confirmed", "accepted", "preparing", "ready"];
+
+/** Orders needing a person first: new orders waiting for confirmation, then UPI claims to check. */
+function urgency(o: { status: string; payment_status: string }) {
+  return (o.status === "pending_payment" ? 2 : 0) + (o.payment_status === "pending" ? 1 : 0);
+}
 
 function timeAgo(iso: string, now: number) {
   const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
@@ -67,6 +81,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
   let query = ctx.db.from("orders")
     .select(`id, order_number, status, payment_status, order_type, source, customer_name, customer_phone, notes, placed_at, total_minor,
       restaurant_tables ( label ),
+      payments ( id, status, provider, customer_reference, claimed_at ),
       order_items ( id, product_name, variant_name, quantity, notes, order_item_addons ( addon_name ) )`)
     .eq("tenant_id", ctx.tenant.id).eq("branch_id", branch.id);
   query = view === "active"
@@ -74,7 +89,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
     : query.not("status", "in", `(${ACTIVE.join(",")})`).gte("placed_at", new Date(now - 24 * 3600_000).toISOString())
       .order("placed_at", { ascending: false }).limit(100);
   const { data } = await query.returns<OrderRow[]>();
-  const orders = (data ?? []).sort((a, b) => Number(b.status === "pending_payment") - Number(a.status === "pending_payment"));
+  const orders = (data ?? []).sort((a, b) => urgency(b) - urgency(a));
   const waiting = orders.filter((o) => o.status === "pending_payment").length;
   const qs = (v: string) => `?b=${branch.id}${v === "done" ? "&view=done" : ""}`;
 
@@ -105,6 +120,11 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
           {orders.map((o) => {
             const s = STATUS[o.status] ?? { tone: "neutral" as const, label: o.status };
             const next = NEXT_LABEL[o.status];
+            const pay = PAYMENT[o.payment_status] ?? { tone: "neutral" as const, label: o.payment_status };
+            const claim = o.payments.find((p) => p.provider === "upi_direct" && p.status === "created");
+            const canTakePayment = !["cancelled", "refunded"].includes(o.status) && ["unpaid", "pending", "failed"].includes(o.payment_status)
+              && ctx.can("payments.record_manual");
+            const total = formatMoney(o.total_minor);
             const where = o.restaurant_tables ? `Table ${o.restaurant_tables.label}` : o.order_type === "takeaway" ? "Takeaway" : o.order_type === "counter" ? "Counter" : o.order_type;
             return (
               <Card key={o.id} className={cn(o.status === "pending_payment" && "ring-2 ring-warning-600/40")}>
@@ -116,7 +136,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <Badge tone={s.tone}>{s.label}</Badge>
-                      <Badge tone={o.payment_status === "paid" ? "success" : "neutral"}>{o.payment_status === "paid" ? "Paid" : o.payment_status === "unpaid" ? "Unpaid" : o.payment_status}</Badge>
+                      <Badge tone={pay.tone}>{pay.label}</Badge>
                     </div>
                   </div>
                   {(o.customer_name || o.customer_phone) && (
@@ -132,10 +152,36 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                     ))}
                   </ul>
                   {o.notes && <p className="rounded-md bg-cream-100 p-2 text-sm">Note: {o.notes}</p>}
-                  <p className="text-sm font-semibold">{formatMoney(o.total_minor)}</p>
+                  <p className="text-sm font-semibold">{total}</p>
+                  {canTakePayment && o.payment_status === "pending" && claim && (
+                    <div className="space-y-2 rounded-lg bg-warning-50 p-3 text-sm text-warning-800">
+                      <p>
+                        <strong>Customer says they paid {total} by UPI</strong>
+                        {claim.customer_reference ? <> · ref <span className="font-mono">{claim.customer_reference}</span></> : " · no reference given"}
+                        {claim.claimed_at ? ` · ${timeAgo(claim.claimed_at, now)}` : ""}
+                      </p>
+                      <p className="text-xs">Check your UPI app or bank SMS before confirming.</p>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <ActionButton size="sm" action={recordPayment.bind(null, slug, o.id, "upi")}
+                          confirm={`Did ${total} for order #${o.order_number} arrive in your UPI account?`}>Payment received</ActionButton>
+                        <RejectPaymentClaim slug={slug} orderId={o.id} />
+                      </div>
+                    </div>
+                  )}
+                  {canTakePayment && o.payment_status !== "pending" && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="text-ink-500">Record payment:</span>
+                      {(["cash", "upi", "card"] as const).map((m) => (
+                        <ActionButton key={m} size="sm" variant="outline" action={recordPayment.bind(null, slug, o.id, m)}
+                          confirm={`Record ${total} received by ${m === "upi" ? "UPI" : m} for order #${o.order_number}?`}>
+                          {m === "cash" ? "Cash" : m === "upi" ? "UPI" : "Card"}
+                        </ActionButton>
+                      ))}
+                    </div>
+                  )}
                   {ACTIVE.includes(o.status) && (
                     <div className="flex flex-wrap items-start gap-2 border-t border-ink-100 pt-3">
-                      {o.status === "pending_payment" && o.payment_status === "unpaid" && ctx.can("orders.update_status") && (
+                      {o.status === "pending_payment" && ["unpaid", "failed"].includes(o.payment_status) && ctx.can("orders.update_status") && (
                         <ActionButton size="sm" action={confirmOrder.bind(null, slug, o.id)}>Confirm · pay later</ActionButton>
                       )}
                       {next && ctx.can(next.perm) && (

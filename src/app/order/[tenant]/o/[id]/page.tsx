@@ -10,6 +10,10 @@ import { dataPlaneAdmin, isTenantOperational, resolveTenantBySlug } from "@/lib/
 import { IDEMPOTENCY_KEY_RE } from "@/lib/validation/ordering";
 import { cn } from "@/lib/utils";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { qrSvg } from "@/lib/qr";
+import { buildUpiUri, isValidVpa } from "@/domain/payments/upi";
+import { claimUpiPaid } from "./actions";
+import { UpiPay } from "./upi-pay";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
 
@@ -73,12 +77,23 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const cancelled = o.status === "cancelled" || o.status === "refunded";
   const step = STEP_OF[o.status] ?? 0;
   const final = cancelled || o.status === "completed";
+  const payable = !cancelled && o.total_minor > 0 && ["unpaid", "failed"].includes(o.payment_status);
+  let upi: { uri: string; svg: string; vpa: string; payee: string } | null = null;
+  if (payable) {
+    const { data: ps } = await db.from("payment_settings").select("upi_enabled, upi_vpa, upi_payee_name")
+      .eq("tenant_id", tenant.id).maybeSingle<{ upi_enabled: boolean; upi_vpa: string | null; upi_payee_name: string | null }>();
+    if (ps?.upi_enabled && ps.upi_vpa && isValidVpa(ps.upi_vpa)) {
+      const payee = ps.upi_payee_name ?? tenant.displayName;
+      const uri = buildUpiUri({ vpa: ps.upi_vpa, payeeName: payee, amountMinor: o.total_minor, note: `Order ${o.order_number} ${tenant.displayName}` });
+      upi = { uri, svg: await qrSvg(uri), vpa: ps.upi_vpa, payee };
+    }
+  }
   const where = o.restaurant_tables ? `Table ${o.restaurant_tables.label}` : o.order_type === "takeaway" ? "Takeaway" : "Counter";
 
   return (
     <main className="min-h-screen bg-cream-50 px-4 py-6">
       <div className="mx-auto max-w-lg space-y-4">
-        <AutoRefresh active={!final} seconds={10} />
+        <AutoRefresh active={!final || o.payment_status === "pending"} seconds={10} />
         <header className="text-center">
           <p className="text-sm text-ink-500">{tenant.displayName} · {o.branches?.name}</p>
           <h1 className="mt-1 text-2xl font-semibold">Order #{o.order_number}</h1>
@@ -142,9 +157,26 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
             <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{money(o.total_minor)}</dd></div>
           </dl>
           <p className="mt-3 text-sm text-ink-700">
-            {o.payment_status === "paid" ? "Paid. Thank you!" : "Not paid yet: please pay at the counter or to our staff."}
+            {o.payment_status === "paid" ? "Paid. Thank you!"
+              : o.payment_status === "pending" ? "Payment sent: waiting for our staff to confirm it."
+              : cancelled ? null
+              : upi ? "Not paid yet." : "Not paid yet: please pay at the counter or to our staff."}
           </p>
         </section>
+
+        {o.payment_status === "pending" && !cancelled && (
+          <section className="rounded-card bg-white p-5 shadow-card" aria-live="polite">
+            <p className="flex items-center gap-2 font-semibold"><Clock className="size-5 text-warning-700" aria-hidden /> Checking your payment</p>
+            <p className="mt-1 text-sm text-ink-700">Our staff are checking that your UPI payment arrived. This page updates on its own.</p>
+          </section>
+        )}
+
+        {upi && (
+          <section className="rounded-card bg-white p-5 shadow-card">
+            <UpiPay uri={upi.uri} qrSvg={upi.svg} amount={money(o.total_minor)} payeeName={upi.payee} vpa={upi.vpa}
+              retry={o.payment_status === "failed"} claim={claimUpiPaid.bind(null, slug, o.id, key)} />
+          </section>
+        )}
 
         {o.qr_codes?.is_active && !cancelled && (
           <a href={`/order/${slug}/${o.qr_codes.token}`} className="block text-center text-sm font-medium text-brand-700 underline">Order something else</a>

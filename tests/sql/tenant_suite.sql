@@ -713,4 +713,146 @@ select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-000
 commit;
 update public.branch_settings set accepts_qr_orders = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
 
+
+-- -----------------------------------------------------------------------------
+-- Phase 4: direct UPI claims and staff-recorded payments
+-- -----------------------------------------------------------------------------
+update public.branch_settings set cash_orders_require_staff = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$insert into public.payment_settings (tenant_id, upi_enabled, upi_vpa, upi_payee_name)
+  values ('00000000-0000-0000-0000-00000000000a', true, 'cafe@okaxis', 'Cafe A')$q$, '42501', 'cashier cannot change the UPI ID');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$insert into public.payment_settings (tenant_id, upi_enabled, upi_vpa, upi_payee_name)
+  values ('00000000-0000-0000-0000-00000000000a', true, 'not-a-vpa', 'Cafe A')$q$, '23514', 'malformed UPI ID rejected');
+select tst.expect_error($q$insert into public.payment_settings (tenant_id, upi_enabled)
+  values ('00000000-0000-0000-0000-00000000000a', true)$q$, '23514', 'UPI cannot be enabled without an ID and payee name');
+insert into public.payment_settings (tenant_id, upi_enabled, upi_vpa, upi_payee_name)
+values ('00000000-0000-0000-0000-00000000000a', false, 'cafe-a@okaxis', 'Cafe A');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.audit_logs where entity_type = 'payment_settings'), 1, 'payment settings changes are audited');
+end $$;
+
+-- an unpaid QR order to pay for
+begin;
+set local role service_role;
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'pay-test-key-000000000001',
+                              tst.qr_order(1), tst.qr_items(1));
+select tst.expect_error($q$select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'pay-test-key-000000000001', null)$q$,
+  'P0001', 'UPI claims refused while UPI is switched off');
+commit;
+update public.payment_settings set upi_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+
+begin;
+set local role service_role;
+select tst.expect_error($q$select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'wrong-key-0000000000000000', null)$q$,
+  'P0002', 'UPI claim needs the order''s secret key');
+select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'pay-test-key-000000000001', '412345678901');
+select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'pay-test-key-000000000001', null);
+do $$ begin
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000001'), 1, 'repeated "I have paid" keeps one claim');
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'pay-test-key-000000000001'
+                   and payment_status = 'pending' and status = 'pending_payment'), 1, 'a claim is not a payment: order stays unconfirmed');
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000001' and p.status = 'created' and p.customer_reference = '412345678901'), 1,
+                 'claim keeps the customer''s UPI reference');
+end $$;
+-- even the server cannot mark a direct UPI payment captured without a manual verification
+select tst.expect_error($q$update public.payments set status = 'captured', verified_at = now(), verification_source = 'signature'
+  where provider = 'upi_direct' and status = 'created'$q$, '23514', 'direct UPI payment cannot be auto-captured');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000002"}', true);
+select tst.expect_error($q$select public.record_order_payment((select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'upi')$q$,
+  'P0002', 'kitchen staff cannot record payments');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.record_order_payment((select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'wallet')$q$,
+  '23514', 'only cash, UPI or card can be recorded by staff');
+select public.record_order_payment((select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'upi');
+select tst.expect_error($q$select public.record_order_payment((select id from public.orders where idempotency_key = 'pay-test-key-000000000001'), 'cash')$q$,
+  '23514', 'a paid order cannot be paid twice');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'pay-test-key-000000000001'
+                   and payment_status = 'paid' and status = 'confirmed'), 1, 'cashier confirms the UPI payment; order paid and confirmed');
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000001' and p.status = 'captured'
+                     and p.verification_source = 'manual' and p.amount_minor = o.total_minor), 1, 'claim captured for the order total');
+  perform tst.eq((select count(*) from public.kitchen_tickets k join public.orders o on o.id = k.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000001'), 1, 'paid order reaches the kitchen');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'order.payment_recorded'), 1, 'payment recording audited');
+end $$;
+
+-- rejected claim, then paid in cash
+begin;
+set local role service_role;
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'pay-test-key-000000000002',
+                              tst.qr_order(1), tst.qr_items(1));
+select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000002'), 'pay-test-key-000000000002', null);
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$select public.reject_upi_claim((select id from public.orders where idempotency_key = 'pay-test-key-000000000002'), ' ')$q$,
+  '23514', 'rejecting a claim needs a reason');
+select public.reject_upi_claim((select id from public.orders where idempotency_key = 'pay-test-key-000000000002'), 'Not in our account');
+select public.record_order_payment((select id from public.orders where idempotency_key = 'pay-test-key-000000000002'), 'cash');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000002' and p.status = 'failed' and p.failure_code = 'not_received'), 1,
+                 'rejected UPI claim kept as failed');
+  perform tst.eq((select count(*) from public.payments p join public.orders o on o.id = p.order_id
+                   where o.idempotency_key = 'pay-test-key-000000000002' and p.status = 'captured' and p.method = 'cash'), 1,
+                 'cash payment recorded after a rejected claim');
+end $$;
+
+-- open claim blocks "pay later"; after a rejected claim the order can be confirmed to pay at the counter
+begin;
+set local role service_role;
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'pay-test-key-000000000003',
+                              tst.qr_order(1), tst.qr_items(1));
+select public.claim_upi_payment('00000000-0000-0000-0000-00000000000a',
+  (select id from public.orders where idempotency_key = 'pay-test-key-000000000003'), 'pay-test-key-000000000003', 'AB12CD34EF');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.confirm_unpaid_order((select id from public.orders where idempotency_key = 'pay-test-key-000000000003'))$q$,
+  '23514', 'an open UPI claim must be checked before pay-later confirmation');
+select public.reject_upi_claim((select id from public.orders where idempotency_key = 'pay-test-key-000000000003'), 'Not in our account');
+select public.confirm_unpaid_order((select id from public.orders where idempotency_key = 'pay-test-key-000000000003'));
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'pay-test-key-000000000003'
+                   and status = 'confirmed' and payment_status = 'failed'), 1, 'rejected-claim order can be confirmed to pay later');
+end $$;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$insert into public.payments (tenant_id, branch_id, order_id, method, amount_minor, status, idempotency_key)
+  select tenant_id, branch_id, id, 'cash', 1, 'created', 'direct-insert' from public.orders limit 1$q$, '42501',
+  'even owners cannot write payments directly');
+commit;
+
 \echo 'tenant suite: OK'

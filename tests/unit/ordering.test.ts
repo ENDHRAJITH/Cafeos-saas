@@ -166,3 +166,48 @@ describe("checkout validation", async () => {
     expect(checkoutSchema.safeParse({ ...base, customerName: "  " }).success).toBe(false);
   });
 });
+
+describe("direct UPI", async () => {
+  const { buildUpiUri, isValidVpa, upiAmount } = await import("@/domain/payments/upi");
+  it("formats amounts in rupees", () => {
+    expect(upiAmount(32625)).toBe("326.25");
+    expect(upiAmount(4500)).toBe("45.00");
+    expect(upiAmount(5)).toBe("0.05");
+    expect(() => upiAmount(0)).toThrow();
+  });
+  it("validates UPI IDs", () => {
+    expect(isValidVpa("democafe@okaxis")).toBe(true);
+    expect(isValidVpa("demo.cafe-1@ybl")).toBe(true);
+    expect(isValidVpa("demo cafe@ybl")).toBe(false);
+    expect(isValidVpa("democafe")).toBe(false);
+    expect(isValidVpa("x@1bank")).toBe(false);
+  });
+  it("builds a standard UPI link with cleaned, encoded text", () => {
+    expect(buildUpiUri({ vpa: "DemoCafe@OKAXIS", payeeName: "Demo Café & Co", amountMinor: 32625, note: "Order #5 · Demo Cafe" }))
+      .toBe("upi://pay?pa=democafe%40okaxis&pn=Demo%20Cafe%20Co&am=326.25&cu=INR&tn=Order%20%235%20Demo%20Cafe");
+    expect(() => buildUpiUri({ vpa: "bad", payeeName: "x", amountMinor: 100, note: "" })).toThrow();
+  });
+});
+
+describe("payment validation", async () => {
+  const { z } = await import("zod");
+  const { paymentSettingsSchema } = await import("@/lib/validation/management");
+  const { upiClaimSchema } = await import("@/lib/validation/ordering");
+  it("needs a UPI ID and payee name before UPI can be switched on", () => {
+    const r = paymentSettingsSchema.safeParse({ upiEnabled: true, upiVpa: "", upiPayeeName: "" });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(Object.keys(z.flattenError(r.error).fieldErrors).sort()).toEqual(["upiPayeeName", "upiVpa"]);
+  });
+  it("lower-cases the UPI ID and rejects malformed ones", () => {
+    expect(paymentSettingsSchema.parse({ upiEnabled: true, upiVpa: " DemoCafe@OkAxis ", upiPayeeName: "Demo Cafe" }).upiVpa).toBe("democafe@okaxis");
+    expect(paymentSettingsSchema.safeParse({ upiEnabled: false, upiVpa: "not-an-id", upiPayeeName: "" }).success).toBe(false);
+    expect(paymentSettingsSchema.safeParse({ upiEnabled: false, upiVpa: "", upiPayeeName: "" }).success).toBe(true);
+  });
+  it("accepts a blank or alphanumeric UPI reference", () => {
+    expect(upiClaimSchema.parse({ reference: "" }).reference).toBe("");
+    expect(upiClaimSchema.parse({ reference: "4123 5678 9012" }).reference).toBe("412356789012");
+    expect(upiClaimSchema.parse({ reference: "axb12cd34" }).reference).toBe("AXB12CD34");
+    expect(upiClaimSchema.safeParse({ reference: "12-34" }).success).toBe(false);
+    expect(upiClaimSchema.safeParse({ reference: "<script>" }).success).toBe(false);
+  });
+});

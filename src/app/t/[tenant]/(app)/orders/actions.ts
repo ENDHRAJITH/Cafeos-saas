@@ -51,3 +51,33 @@ export async function cancelOrder(slug: string, orderId: string, _prev: FormStat
     return "Order cancelled.";
   });
 }
+
+const METHOD_LABEL = { cash: "Cash", upi: "UPI", card: "Card" } as const;
+type ManualMethod = keyof typeof METHOD_LABEL;
+
+/**
+ * Staff record that the full amount was received. For "upi" an open customer
+ * claim is captured; staff must have checked their UPI app or bank first.
+ * A customer's claim alone never marks an order paid.
+ */
+export async function recordPayment(slug: string, orderId: string, method: ManualMethod): Promise<FormState> {
+  if (!(method in METHOD_LABEL)) return { ok: false, message: "Choose cash, UPI or card." };
+  return tenantAction(slug, "payments.record_manual", async (ctx) => {
+    const res = await ctx.db.rpc("record_order_payment", { p_order_id: orderId, p_method: method });
+    if (res.error?.code === "23514") throw new ActionError("This order is already paid or can't take a payment. The list has been refreshed.");
+    check(res);
+    return `${METHOD_LABEL[method]} payment recorded.`;
+  });
+}
+
+/** The customer said they paid by UPI but the money isn't there. The customer is asked to try again. */
+export async function rejectPaymentClaim(slug: string, orderId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const reason = reasonSchema.safeParse(fd.get("reason") ?? "");
+  if (!reason.success) return { ok: false, errors: { reason: [reason.error.issues[0].message] } };
+  return tenantAction(slug, "payments.record_manual", async (ctx) => {
+    const res = await ctx.db.rpc("reject_upi_claim", { p_order_id: orderId, p_reason: reason.data });
+    if (res.error?.code === "23514") throw new ActionError("There's no payment claim waiting on this order any more.");
+    check(res);
+    return "Marked as not received. The customer will be asked to pay again.";
+  });
+}

@@ -61,6 +61,7 @@ async function Storefront({ params }: { params: PageProps<"/order/[tenant]/[toke
       branchName={r.qr.branchName}
       open={store.menu.open}
       acceptsOrders={store.acceptsOrders}
+      upiEnabled={store.upiEnabled}
       settings={store.settings}
       currency={store.currency}
       categories={categories}

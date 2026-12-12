@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UPI_REFERENCE_RE } from "@/domain/payments/upi";
 import { MAX_LINE_NOTE, MAX_LINES, MAX_QTY } from "@/domain/ordering/cart";
 
 /**
@@ -48,3 +49,8 @@ export const CONSENT_WORDING = {
   updates: "Send me updates about this order on WhatsApp.",
   offers: "Send me offers and news from this business on WhatsApp. I can opt out at any time.",
 } as const;
+
+/** Customer's "I've paid" claim: the UPI reference (UTR) is optional but helps staff find the payment. */
+export const upiClaimSchema = z.object({
+  reference: z.string().max(60).transform((s) => s.replace(/\s+/g, "").toUpperCase()).refine((s) => s === "" || UPI_REFERENCE_RE.test(s), "Enter the 12-digit UPI reference (UTR) or leave it blank"),
+});

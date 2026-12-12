@@ -77,22 +77,46 @@ status page following each step; cancellation with a reason; clearing the table.
 | Customer order tracking page | Done | Needs the order id **and** the secret checkout key; refreshes every 10 s |
 | Staff orders board | Done | Confirm (pay later), accept, preparing, ready, complete, cancel with reason; refreshes every 15 s |
 | Rate limiting | Done | 20 orders / 10 min per IP and 60 / 10 min per QR code (in-memory per instance in dedicated mode) |
-| Payment | **Pay at counter only** | No online payment until Phase 4. Orders stay `unpaid`; staff collect payment outside the app until POS (Phase 5) |
+| Payment | Superseded by Phase 4 | Phase 3 shipped pay-at-counter only; Phase 4 adds direct UPI and staff-recorded payments |
 
 ### Not done in Phase 3 (carried forward)
 
-- Online payment (Phase 4). Completing an order does not record a payment yet; cash recording comes with POS (Phase 5).
+- Online payment: covered by Phase 4 (direct UPI, staff-verified). A payment gateway is still not integrated.
 - Kitchen display: kitchen staff have no `orders.view`, so they see confirmed orders only once the KDS ships (Phase 5).
 - Push / sound alerts for new orders; the board polls every 15 s instead of using Realtime.
 - Coupons and loyalty at checkout (Phase 7).
 - Staff-side "move or merge table" for sessions.
 
-## Phase 4: payments (Razorpay)
+## Phase 4: payments (direct UPI now, gateway later)
 
-- Server-created Razorpay orders.
-- Signature verification **plus** a server fetch of payment status.
-- Webhooks with dedupe (`payment_webhooks`), refunds and reconciliation.
-- Requires: tenant Razorpay keys stored in `private.secrets` and a webhook secret.
+The owner chose to start without a payment gateway: customers pay straight to the cafe's own UPI ID and staff
+confirm each payment. Nothing is charged by CafeOS and no provider account is needed. **This is not automatic
+payment verification**: a direct UPI payment cannot be confirmed by software without a gateway or bank API.
+
+Verified with unit tests, the SQL suite (UPI settings RLS, claims, capture, rejection, audit, no direct writes),
+a production build and a browser run: owner sets the UPI ID → customer orders → "Open UPI app" link and QR with
+the exact amount → "I've paid" with a reference → staff "Payment received" → order paid and sent to the kitchen;
+a second order rejected as "Not received", the customer asked to pay again, then paid in cash.
+
+| Area | Status | Notes |
+|---|---|---|
+| Payment settings page (`/settings/payments`) | Done | UPI ID + payee name, `settings.manage` only, audited; test QR for ₹1 |
+| Customer "Pay by UPI" | Done | `upi://pay` deep link + QR with the server-computed order total; shown only for unpaid / failed orders |
+| "I've paid" claim | Done | `claim_upi_payment` (service role only), needs the order's secret key, rate limited; one open claim per order; **never marks an order paid** |
+| Staff "Payment received" / "Not received" | Done | `record_order_payment` / `reject_upi_claim`; `payments.record_manual` + branch access; audited |
+| Record cash / UPI / card at the table | Done | Same RPC; a paid `pending_payment` order is confirmed and goes to the kitchen |
+| Pay later after a rejected claim | Done | "Confirm · pay later" works for `unpaid` and `failed` orders, not while a claim is open |
+| Payment gateway (Razorpay / Cashfree / PhonePe PG) | **Not started** | Schema is provider-shaped (`provider`, `provider_order_id`, `payment_webhooks`). Needs a gateway account, keys in `private.secrets` and a webhook secret |
+| Refunds | **Not started** | Comes with the gateway; cash refunds come with POS (Phase 5) |
+
+### Not done in Phase 4 (carried forward)
+
+- Gateway integration: server-created gateway orders, signature verification **plus** a server fetch of the
+  payment, webhooks with dedupe (`payment_webhooks`), refunds and reconciliation.
+- Some UPI apps limit or refuse fixed-amount payments to **personal** UPI IDs; cafes should use a business
+  (merchant) UPI ID. This is a UPI network rule, not something the app can change.
+- Partial / split payments and tips (Phase 5 POS).
+- Day-close cash reconciliation (Phase 5).
 
 ## Phase 5: POS + kitchen display
 
@@ -130,6 +154,6 @@ The schema and deduction logic already exist and are tested.
   auth user (with separate memberships) and therefore the same password.
 - Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
 - Product photo upload has not been run against real Supabase Storage.
-- QR orders are pay-at-counter only until Phase 4; `payment_status` stays `unpaid` even for completed orders.
+- Direct UPI payments are verified by staff, not by software. There is no payment gateway yet.
 - Plan downgrades do not remove existing rows above the new limit; they only block new ones.
 - Vercel Cron's minimum interval depends on the Vercel plan.

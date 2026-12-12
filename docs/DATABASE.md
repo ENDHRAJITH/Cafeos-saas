@@ -17,7 +17,7 @@ Conventions used everywhere:
   `stock_movements`, `loyalty_transactions`, `customer_consents`, `platform_audit_logs`.
 - Soft state lives in enums with CHECKs; transitions are enforced in triggers.
 
-## Tenant schema (73 tables)
+## Tenant schema (74 tables)
 
 ```mermaid
 erDiagram
@@ -116,6 +116,12 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   `cash_orders_require_staff` is off) and only confirmed orders produce kitchen tickets.
   `confirm_unpaid_order` is the staff path from `pending_payment` to `confirmed` without a payment; it never
   changes `payment_status`.
+- **Direct UPI (Phase 4)**: `payment_settings` (one row per tenant; read by members, written with `settings.manage`;
+  enabling needs a valid UPI ID and payee name). `payments.provider` is `razorpay` or `upi_direct`; a `upi_direct`
+  payment can only be captured with `verification_source = 'manual'` (a staff action), never automatically. At most
+  one open (`created`) UPI claim per order. Customers' references are stored in `payments.customer_reference`.
+  Nobody writes `payments` directly: claims, captures and rejections go through `claim_upi_payment`,
+  `record_order_payment` and `reject_upi_claim`.
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema
