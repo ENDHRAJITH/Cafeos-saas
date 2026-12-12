@@ -1,0 +1,50 @@
+import { z } from "zod";
+import { MAX_LINE_NOTE, MAX_LINES, MAX_QTY } from "@/domain/ordering/cart";
+
+/**
+ * Normalises a phone number typed by a customer to E.164. Ten-digit Indian
+ * mobile numbers (with or without 0 / 91 in front) get +91; anything else
+ * must already be in international format.
+ */
+export function normalisePhone(input: string): string | null {
+  const s = input.replace(/[\s()-]/g, "");
+  if (s === "") return null;
+  if (/^[6-9]\d{9}$/.test(s)) return `+91${s}`;
+  if (/^0[6-9]\d{9}$/.test(s)) return `+91${s.slice(1)}`;
+  if (/^91[6-9]\d{9}$/.test(s)) return `+${s}`;
+  if (/^\+[1-9]\d{6,14}$/.test(s)) return s;
+  return "invalid";
+}
+
+export const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{20,64}$/;
+
+export const checkoutSchema = z.object({
+  idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_RE),
+  expectedTotal: z.number().int().nonnegative(),
+  lines: z.array(z.object({
+    productId: z.uuid(),
+    variantId: z.uuid().nullable(),
+    addonIds: z.array(z.uuid()).max(30),
+    quantity: z.number().int().min(1).max(MAX_QTY),
+    notes: z.string().max(MAX_LINE_NOTE).nullable().optional(),
+  })).min(1, "Your cart is empty.").max(MAX_LINES),
+  customerName: z.string().trim().min(1, "Please tell us your name").max(60, "Keep your name under 60 characters"),
+  customerPhone: z.string().max(20).transform((v, ctx) => {
+    const p = normalisePhone(v);
+    if (p === "invalid") { ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile number" }); return z.NEVER; }
+    return p;
+  }),
+  notes: z.string().trim().max(300, "Keep the note under 300 characters").default(""),
+  updatesConsent: z.boolean(),
+  offersConsent: z.boolean(),
+}).refine((v) => v.customerPhone !== null || (!v.updatesConsent && !v.offersConsent), {
+  path: ["customerPhone"], message: "Add your mobile number to get messages",
+});
+
+export type CheckoutInput = z.input<typeof checkoutSchema>;
+
+/** Wording stored with consent records as evidence of what the customer agreed to. */
+export const CONSENT_WORDING = {
+  updates: "Send me updates about this order on WhatsApp.",
+  offers: "Send me offers and news from this business on WhatsApp. I can opt out at any time.",
+} as const;

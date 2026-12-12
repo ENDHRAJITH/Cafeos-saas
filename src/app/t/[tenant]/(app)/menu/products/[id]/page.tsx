@@ -130,7 +130,7 @@ async function Product({ params, searchParams }: Pick<PageProps<"/t/[tenant]/men
         <Card>
           <CardHeader>
             <CardTitle>Per-branch settings</CardTitle>
-            <CardDescription>Change the price or hide this item at a specific branch. Leave the price empty to use {formatMoney(p.base_price_minor)}.</CardDescription>
+            <CardDescription>Change the price or hide this item at a specific branch. Leave the price empty to use {formatMoney(p.base_price_minor)}. Sizes move up or down by the same amount.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {(branches ?? []).map((b) => {

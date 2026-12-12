@@ -62,10 +62,30 @@ that stack.
 
 ## Phase 3: customer QR ordering
 
-- Public menu at `/order/<qr-token>`, served by server code (anon still has no table access).
-- Cart and checkout built on the server-side `priceOrder`.
-- Idempotent order creation RPC.
-- Table sessions, customer phone capture and consent.
+Verified with unit tests, the SQL suite, a production build and a phone-sized browser run against the local
+stack: order placed from a table QR → staff confirm → accept → preparing → ready → complete, with the customer's
+status page following each step; cancellation with a reason; clearing the table.
+
+| Area | Status | Notes |
+|---|---|---|
+| Customer menu at `/order/<slug>/<qr-token>` | Done | Server-rendered with the service role; customers have no database access. Search, veg filter, sizes, extras, cooking notes |
+| Branch prices, sold-out, availability windows, business hours | Done | Enforced when the menu is built **and** again at checkout, in the branch's time zone |
+| Cart and checkout | Done | Cart stores identifiers only. Server re-prices with `priceOrder`; the browser total is only compared, never stored |
+| Idempotent order creation | Done | `create_qr_order` (service role only), one transaction; retries with the same key return the first order |
+| Table sessions | Done | First order opens a session and marks the table occupied; staff clear the table when its orders are finished |
+| Customer phone capture and WhatsApp consent | Done | Phone optional; 10-digit Indian numbers become +91; only ticked consents are recorded, with the wording shown |
+| Customer order tracking page | Done | Needs the order id **and** the secret checkout key; refreshes every 10 s |
+| Staff orders board | Done | Confirm (pay later), accept, preparing, ready, complete, cancel with reason; refreshes every 15 s |
+| Rate limiting | Done | 20 orders / 10 min per IP and 60 / 10 min per QR code (in-memory per instance in dedicated mode) |
+| Payment | **Pay at counter only** | No online payment until Phase 4. Orders stay `unpaid`; staff collect payment outside the app until POS (Phase 5) |
+
+### Not done in Phase 3 (carried forward)
+
+- Online payment (Phase 4). Completing an order does not record a payment yet; cash recording comes with POS (Phase 5).
+- Kitchen display: kitchen staff have no `orders.view`, so they see confirmed orders only once the KDS ships (Phase 5).
+- Push / sound alerts for new orders; the board polls every 15 s instead of using Realtime.
+- Coupons and loyalty at checkout (Phase 7).
+- Staff-side "move or merge table" for sessions.
 
 ## Phase 4: payments (Razorpay)
 
@@ -110,5 +130,6 @@ The schema and deduction logic already exist and are tested.
   auth user (with separate memberships) and therefore the same password.
 - Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
 - Product photo upload has not been run against real Supabase Storage.
+- QR orders are pay-at-counter only until Phase 4; `payment_status` stays `unpaid` even for completed orders.
 - Plan downgrades do not remove existing rows above the new limit; they only block new ones.
 - Vercel Cron's minimum interval depends on the Vercel plan.

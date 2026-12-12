@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Armchair, Building2, LayoutDashboard, LogOut, Percent, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
+import { Armchair, Building2, ClipboardList, LayoutDashboard, LogOut, Percent, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
 import { NavLink } from "@/components/shell/nav-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; exac
 function navItems(ctx: StaffContext, base: string): NavItem[] {
   const items: (NavItem | false)[] = [
     { href: base, label: "Overview", icon: LayoutDashboard, exact: true },
+    ctx.can("orders.view") && { href: `${base}/orders`, label: "Orders", icon: ClipboardList },
     ctx.can("menu.view") && { href: `${base}/menu`, label: "Menu", icon: UtensilsCrossed },
     ctx.can("tables.view") && { href: `${base}/tables`, label: "Tables & QR", icon: Armchair },
     ctx.can("staff.view") && { href: `${base}/staff`, label: "Staff", icon: Users },

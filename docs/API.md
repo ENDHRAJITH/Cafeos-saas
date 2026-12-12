@@ -12,7 +12,8 @@ validates input with zod (`src/lib/validation/`).
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
 | GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery/magiclink), sets session, activates a pending staff invite, redirects |
 | GET | `/t/<slug>/qr/<qr_id>[?download=1]` | staff with `tables.view` | QR code as SVG. 404 for anyone else |
-| GET | `/order/<slug>/<token>` | none | QR landing page. Only active codes on active tables/branches resolve; noindex |
+| GET | `/order/<slug>/<token>` | none | Customer menu, cart and checkout. Only active codes on active tables/branches resolve; noindex |
+| GET | `/order/<slug>/o/<order_id>?k=<checkout key>` | order id + secret key | Customer order tracking; 404-style page for a wrong key |
 
 ## Server actions
 
@@ -31,6 +32,9 @@ validates input with zod (`src/lib/validation/`).
 | `saveTable`, `addTables`, `regenerateTableQr`, `regenerateBranchQr`, `deleteTable` | `app/t/[tenant]/(app)/tables/actions.ts` | `tables.manage`, and RLS |
 | `inviteStaff`, `resendInvite`, `updateStaff`, `setStaffStatus`, `setStaffPin`, `clearStaffPin`, `createRole`, `deleteRole`, `setRolePermissions` | `app/t/[tenant]/(app)/staff/actions.ts` | `staff.manage` (permissions: owner only), escalation guards in the DB; invites rate-limited 30/h |
 | `setOwnPin` | `app/t/[tenant]/(app)/staff/actions.ts` | Any active member, own profile only |
+| `placeQrOrder` | `app/order/[tenant]/[token]/actions.ts` | Public. Rate-limited; tenant from the URL, table from the QR token; prices from the server |
+| `confirmOrder` / `advanceOrder` / `cancelOrder` | `app/t/[tenant]/(app)/orders/actions.ts` | `orders.update_status` / `kitchen.update` or `orders.update_status` / `orders.cancel`, plus branch access in the DB |
+| `clearTable` | `app/t/[tenant]/(app)/tables/actions.ts` | `tables.manage` |
 
 All tenant actions go through `tenantAction()` (`src/lib/tenant-action.ts`), which loads the
 staff context, checks the permission and maps database errors to safe messages.
@@ -48,6 +52,9 @@ staff context, checks the permission and maps database errors to safe messages.
 | `set_own_pos_pin(tenant, hash)` | authenticated | Own profile only |
 | `set_business_hours(branch, hours)` | authenticated | `settings.manage` + branch access |
 | `rotate_table_qr(table, token)` | authenticated | `tables.manage` + branch access |
+| `create_qr_order(tenant, qr_token, idempotency_key, order, items, consent)` | service_role | Atomic, idempotent QR order: customer, consents, table session, order, items, extras |
+| `confirm_unpaid_order(order)` | authenticated | `orders.update_status` + branch access; pending_payment → confirmed, stays unpaid; audited |
+| `close_table_session(table)` | authenticated | `tables.manage` + branch access; refused while the session has open orders |
 
 ## Control-plane RPCs
 

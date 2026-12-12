@@ -1,0 +1,155 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { ClipboardList } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageSkeleton } from "@/components/ui/skeleton";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ActionButton } from "@/components/action-button";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { requireStaff } from "@/lib/auth/tenant";
+import { formatMoney } from "@/domain/money";
+import { cn, requestTime } from "@/lib/utils";
+import { loadBranchScope } from "../tables/data";
+import { advanceOrder, confirmOrder } from "./actions";
+import { CancelOrder } from "./cancel-order";
+
+export default function OrdersPage({ params, searchParams }: PageProps<"/t/[tenant]/orders">) {
+  return (
+    <div className="max-w-6xl space-y-6">
+      <Suspense fallback={<PageSkeleton />}><Orders params={params} searchParams={searchParams} /></Suspense>
+    </div>
+  );
+}
+
+type OrderRow = {
+  id: string; order_number: number; status: string; payment_status: string; order_type: string; source: string;
+  customer_name: string | null; customer_phone: string | null; notes: string | null; placed_at: string; total_minor: number;
+  restaurant_tables: { label: string } | null;
+  order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null;
+    order_item_addons: { addon_name: string }[] }[];
+};
+
+const STATUS: Record<string, { tone: BadgeTone; label: string }> = {
+  pending_payment: { tone: "warning", label: "Needs confirmation" },
+  confirmed: { tone: "info", label: "Confirmed" },
+  accepted: { tone: "info", label: "Accepted" },
+  preparing: { tone: "info", label: "Preparing" },
+  ready: { tone: "success", label: "Ready" },
+  completed: { tone: "neutral", label: "Completed" },
+  cancelled: { tone: "danger", label: "Cancelled" },
+  refunded: { tone: "neutral", label: "Refunded" },
+};
+const NEXT_LABEL: Record<string, { label: string; perm: "kitchen.update" | "orders.update_status" }> = {
+  confirmed: { label: "Accept", perm: "kitchen.update" },
+  accepted: { label: "Start preparing", perm: "kitchen.update" },
+  preparing: { label: "Mark ready", perm: "kitchen.update" },
+  ready: { label: "Complete", perm: "orders.update_status" },
+};
+const ACTIVE = ["pending_payment", "confirmed", "accepted", "preparing", "ready"];
+
+function timeAgo(iso: string, now: number) {
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  return mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ${mins % 60} min ago`;
+}
+
+async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orders">, "params" | "searchParams">) {
+  const { tenant: slug } = await params;
+  const sp = await searchParams;
+  const ctx = await requireStaff(slug, "orders.view");
+  const { branches, branch } = await loadBranchScope(ctx, sp.b);
+  const view = sp.view === "done" ? "done" : "active";
+
+  if (!branch) return <Card><EmptyState icon={ClipboardList} title="No active branch" description="Orders belong to a branch." /></Card>;
+
+  const now = requestTime();
+  let query = ctx.db.from("orders")
+    .select(`id, order_number, status, payment_status, order_type, source, customer_name, customer_phone, notes, placed_at, total_minor,
+      restaurant_tables ( label ),
+      order_items ( id, product_name, variant_name, quantity, notes, order_item_addons ( addon_name ) )`)
+    .eq("tenant_id", ctx.tenant.id).eq("branch_id", branch.id);
+  query = view === "active"
+    ? query.in("status", ACTIVE).order("placed_at", { ascending: true }).limit(100)
+    : query.not("status", "in", `(${ACTIVE.join(",")})`).gte("placed_at", new Date(now - 24 * 3600_000).toISOString())
+      .order("placed_at", { ascending: false }).limit(100);
+  const { data } = await query.returns<OrderRow[]>();
+  const orders = (data ?? []).sort((a, b) => Number(b.status === "pending_payment") - Number(a.status === "pending_payment"));
+  const waiting = orders.filter((o) => o.status === "pending_payment").length;
+  const qs = (v: string) => `?b=${branch.id}${v === "done" ? "&view=done" : ""}`;
+
+  return (
+    <>
+      <AutoRefresh active seconds={15} />
+      <PageHeader title="Orders" description="New QR orders appear here automatically. This page refreshes every 15 seconds." />
+      <div className="flex flex-wrap items-center gap-2">
+        {branches.length > 1 && branches.map((b) => (
+          <Link key={b.id} href={`/t/${slug}/orders?b=${b.id}`}
+            className={cn("rounded-full px-3 py-1 text-sm", b.id === branch.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>{b.name}</Link>
+        ))}
+        <nav className="ml-auto flex gap-1 rounded-lg bg-ink-50 p-1 text-sm" aria-label="Order lists">
+          {(["active", "done"] as const).map((v) => (
+            <Link key={v} href={`/t/${slug}/orders${qs(v)}`} aria-current={view === v ? "page" : undefined}
+              className={cn("rounded-md px-3 py-1", view === v ? "bg-white font-medium shadow-sm" : "text-ink-500")}>
+              {v === "active" ? `Open${waiting ? ` · ${waiting} new` : ""}` : "Finished (24 h)"}
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      {orders.length === 0 ? (
+        <Card><EmptyState icon={ClipboardList} title={view === "active" ? "No open orders" : "No finished orders in the last 24 hours"}
+          description={view === "active" ? "Orders placed from table QR codes will show up here." : undefined} /></Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {orders.map((o) => {
+            const s = STATUS[o.status] ?? { tone: "neutral" as const, label: o.status };
+            const next = NEXT_LABEL[o.status];
+            const where = o.restaurant_tables ? `Table ${o.restaurant_tables.label}` : o.order_type === "takeaway" ? "Takeaway" : o.order_type === "counter" ? "Counter" : o.order_type;
+            return (
+              <Card key={o.id} className={cn(o.status === "pending_payment" && "ring-2 ring-warning-600/40")}>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-lg font-semibold">#{o.order_number} · {where}</p>
+                      <p className="text-xs text-ink-500">{timeAgo(o.placed_at, now)} · {o.source === "qr" ? "QR order" : o.source.toUpperCase()}</p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge tone={s.tone}>{s.label}</Badge>
+                      <Badge tone={o.payment_status === "paid" ? "success" : "neutral"}>{o.payment_status === "paid" ? "Paid" : o.payment_status === "unpaid" ? "Unpaid" : o.payment_status}</Badge>
+                    </div>
+                  </div>
+                  {(o.customer_name || o.customer_phone) && (
+                    <p className="text-sm">{o.customer_name}{o.customer_phone ? ` · ${o.customer_phone}` : ""}</p>
+                  )}
+                  <ul className="space-y-1 text-sm">
+                    {o.order_items.map((it) => (
+                      <li key={it.id}>
+                        <span className="font-medium">{it.quantity} ×</span> {it.product_name}{it.variant_name ? ` (${it.variant_name})` : ""}
+                        {it.order_item_addons.length > 0 && <span className="text-ink-500"> + {it.order_item_addons.map((a) => a.addon_name).join(", ")}</span>}
+                        {it.notes && <span className="block text-xs italic text-ink-500">“{it.notes}”</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {o.notes && <p className="rounded-md bg-cream-100 p-2 text-sm">Note: {o.notes}</p>}
+                  <p className="text-sm font-semibold">{formatMoney(o.total_minor)}</p>
+                  {ACTIVE.includes(o.status) && (
+                    <div className="flex flex-wrap items-start gap-2 border-t border-ink-100 pt-3">
+                      {o.status === "pending_payment" && o.payment_status === "unpaid" && ctx.can("orders.update_status") && (
+                        <ActionButton size="sm" action={confirmOrder.bind(null, slug, o.id)}>Confirm · pay later</ActionButton>
+                      )}
+                      {next && ctx.can(next.perm) && (
+                        <ActionButton size="sm" variant="secondary" action={advanceOrder.bind(null, slug, o.id, o.status)}>{next.label}</ActionButton>
+                      )}
+                      {ctx.can("orders.cancel") && <CancelOrder slug={slug} orderId={o.id} />}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}

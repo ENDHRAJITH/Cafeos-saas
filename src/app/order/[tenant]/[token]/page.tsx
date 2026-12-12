@@ -1,50 +1,40 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
-import { QrCode } from "lucide-react";
+import type { Metadata, Viewport } from "next";
 import { AuthCard } from "@/components/auth-card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dataPlaneAdmin, isTenantOperational, resolveTenantBySlug } from "@/lib/tenancy/resolve";
+import { menuImageUrl } from "@/lib/media";
+import { loadStoreFront, resolveQr, whereLabel } from "@/lib/ordering/catalogue";
+import { OrderApp, type ClientCategory } from "./order-app";
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Order", robots: { index: false, follow: false } };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#175636" };
 
 /**
- * Where printed QR codes land. Customer ordering is Phase 3; until then this
- * page only confirms the code is valid and where the customer is sitting.
+ * Where printed QR codes land: the customer menu, cart and checkout.
  * The token is the only input trusted to identify the table, and only active
  * codes of active tables and branches resolve.
  */
-export default function OrderLanding({ params }: PageProps<"/order/[tenant]/[token]">) {
+export default function OrderPage({ params }: PageProps<"/order/[tenant]/[token]">) {
   return (
-    <Suspense fallback={<AuthCard title="Loading menu…"><Skeleton className="h-12" /></AuthCard>}>
-      <Landing params={params} />
+    <Suspense fallback={<MenuSkeleton />}>
+      <Storefront params={params} />
     </Suspense>
   );
 }
 
-type Qr = {
-  kind: "table" | "takeaway" | "counter";
-  branches: { name: string; is_active: boolean; deleted_at: string | null } | null;
-  restaurant_tables: { label: string; is_active: boolean } | null;
-};
-
-async function resolve(slug: string, token: string) {
-  if (!/^[A-Za-z0-9_-]{22,64}$/.test(token)) return { kind: "invalid" as const };
-  const tenant = await resolveTenantBySlug(slug);
-  if (!tenant) return { kind: "invalid" as const };
-  if (!isTenantOperational(tenant) || !tenant.dataPlane) return { kind: "closed" as const, name: tenant.displayName };
-  const db = await dataPlaneAdmin(tenant.dataPlane);
-  const { data: qr } = await db.from("qr_codes")
-    .select("kind, branches ( name, is_active, deleted_at ), restaurant_tables ( label, is_active )")
-    .eq("tenant_id", tenant.id).eq("token", token).eq("is_active", true).maybeSingle<Qr>();
-  const branchOk = qr?.branches?.is_active && !qr.branches.deleted_at;
-  const tableOk = qr && (qr.kind !== "table" || qr.restaurant_tables?.is_active);
-  if (!qr || !branchOk || !tableOk) return { kind: "inactive" as const, name: tenant.displayName };
-  return { kind: "ok" as const, name: tenant.displayName, branch: qr.branches!.name, qr };
+function MenuSkeleton() {
+  return (
+    <main className="mx-auto max-w-2xl space-y-4 p-4">
+      <Skeleton className="h-16" />
+      <Skeleton className="h-10" />
+      {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-24" />)}
+    </main>
+  );
 }
 
-async function Landing({ params }: { params: PageProps<"/order/[tenant]/[token]">["params"] }) {
+async function Storefront({ params }: { params: PageProps<"/order/[tenant]/[token]">["params"] }) {
   const { tenant: slug, token } = await params;
-  const r = await resolve(slug, token);
+  const r = await resolveQr(slug, token);
   if (r.kind === "invalid") {
     return <AuthCard title="QR code not recognised"><p className="text-center text-sm text-ink-700">Please ask a member of staff for help.</p></AuthCard>;
   }
@@ -54,14 +44,26 @@ async function Landing({ params }: { params: PageProps<"/order/[tenant]/[token]"
   if (r.kind === "inactive") {
     return <AuthCard title={r.name}><p className="text-center text-sm text-ink-700">This QR code is no longer active. Please ask a member of staff for help.</p></AuthCard>;
   }
-  const where = r.qr.kind === "table" ? `Table ${r.qr.restaurant_tables!.label}` : r.qr.kind === "takeaway" ? "Takeaway" : "Counter";
+
+  const store = await loadStoreFront(r.db, r.tenant.id, r.qr);
+  const dpUrl = r.tenant.dataPlane!.url;
+  const categories: ClientCategory[] = store.menu.categories.map((c) => ({
+    id: c.id, name: c.name, description: c.description,
+    products: c.products.map((p) => ({ ...p, imageUrl: menuImageUrl(dpUrl, p.imagePath) })),
+  }));
+
   return (
-    <AuthCard title={r.name}>
-      <div className="space-y-3 text-center">
-        <div className="mx-auto grid size-12 place-items-center rounded-full bg-cream-100 text-brand-700"><QrCode className="size-6" aria-hidden /></div>
-        <p className="font-medium">{where} · {r.branch}</p>
-        <p className="text-sm text-ink-700">Ordering from your phone is coming soon. For now, please order with our staff.</p>
-      </div>
-    </AuthCard>
+    <OrderApp
+      slug={slug}
+      token={token}
+      businessName={store.businessName || r.tenant.displayName}
+      where={whereLabel(r.qr)}
+      branchName={r.qr.branchName}
+      open={store.menu.open}
+      acceptsOrders={store.acceptsOrders}
+      settings={store.settings}
+      currency={store.currency}
+      categories={categories}
+    />
   );
 }

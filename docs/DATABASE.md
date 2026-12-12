@@ -110,6 +110,12 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
   `PL001` when an insert or re-activation would exceed the plan (serialized with an advisory lock).
   Service-role writes (provisioning) are exempt.
 - **QR codes**: `rotate_table_qr` deactivates the old code and links it to the new one in one statement.
+- **QR orders** (`create_qr_order`, service role only): re-checks that the QR code, table, branch and tenant are
+  active and the branch accepts QR orders, that every product is live in the tenant, and that the line subtotals add
+  up; the existing CHECK enforces the total identity. Orders start `pending_payment`/`unpaid` (or `confirmed` when
+  `cash_orders_require_staff` is off) and only confirmed orders produce kitchen tickets.
+  `confirm_unpaid_order` is the staff path from `pending_payment` to `confirmed` without a payment; it never
+  changes `payment_status`.
 - **Purchasing**: approving a purchase order requires `purchases.approve`.
 
 ## Control-plane schema

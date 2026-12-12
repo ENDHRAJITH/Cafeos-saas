@@ -12,7 +12,7 @@ import { ActionButton } from "@/components/action-button";
 import { FormShell, TextField } from "@/components/form-kit";
 import { requireStaff } from "@/lib/auth/tenant";
 import { cn } from "@/lib/utils";
-import { addTables, regenerateBranchQr, regenerateTableQr, saveTable } from "./actions";
+import { addTables, clearTable, regenerateBranchQr, regenerateTableQr, saveTable } from "./actions";
 import { loadBranchScope, naturalSort, type TableRow } from "./data";
 
 export default function TablesPage({ params, searchParams }: PageProps<"/t/[tenant]/tables">) {
@@ -84,7 +84,13 @@ async function Tables({ params, searchParams }: Pick<PageProps<"/t/[tenant]/tabl
                       <TD><Badge tone={st.tone}>{st.label}</Badge></TD>
                       <TD>{qr ? <Link href={`/t/${slug}/tables/${t.id}`} className="inline-flex items-center gap-1 text-brand-700 hover:underline"><QrCode className="size-4" />View</Link> : <span className="text-ink-400">None</span>}</TD>
                       {can && (
-                        <TD className="text-right">
+                        <TD className="space-x-1 text-right">
+                          {t.status === "occupied" && (
+                            <ActionButton size="sm" variant="secondary" action={clearTable.bind(null, slug, t.id)}
+                              confirm={`Clear ${t.label}? Do this after the guests have paid and left.`}>
+                              Clear table
+                            </ActionButton>
+                          )}
                           {t.is_active && (
                             <ActionButton size="sm" variant="ghost" action={regenerateTableQr.bind(null, slug, t.id)}
                               confirm={qr ? `Issue a new QR for ${t.label}? The printed code stops working immediately.` : undefined}>

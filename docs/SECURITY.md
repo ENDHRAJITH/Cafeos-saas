@@ -50,6 +50,18 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
 - Menu images are checked by magic bytes (JPEG/PNG/WebP), not by the declared MIME type, and stored
   under the tenant's own folder, where storage RLS applies.
 
+## Customer QR ordering (Phase 3)
+
+- Customers never get a database session. The server resolves the tenant from the URL and the table from the QR
+  token, loads the menu with the service role scoped to that tenant and branch, and writes through one
+  service-role-only function.
+- The browser sends identifiers and quantities only. Names, prices, tax, service charge, totals and the table are
+  derived on the server; the browser's total is compared (to catch price changes) but never stored.
+- Checkout is idempotent per key and rate-limited per IP and per QR code. Order tracking needs the order id plus the
+  secret checkout key, compared in constant time.
+- Consent is recorded only when the customer ticks a box, with the exact wording, IP and user agent as evidence.
+- Unpaid orders reach the kitchen only after a staff member confirms them (unless the branch turns that off).
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

@@ -77,3 +77,14 @@ export async function deleteTable(slug: string, tableId: string): Promise<FormSt
   if (result.ok) redirect(`/t/${slug}/tables`);
   return result;
 }
+
+/** Ends the table's open session once its orders are finished, freeing the table. */
+export async function clearTable(slug: string, tableId: string): Promise<FormState> {
+  return tenantAction(slug, "tables.manage", async (ctx) => {
+    const res = await ctx.db.rpc("close_table_session", { p_table_id: tableId });
+    if (res.error?.code === "P0001") throw new ActionError("This table still has open orders. Complete or cancel them first.");
+    if (res.error?.code === "P0002") throw new ActionError("This table has no open session.");
+    check(res);
+    return "Table cleared.";
+  });
+}

@@ -19,3 +19,11 @@ export function formatRelative(iso: string | null | undefined) {
   if (Math.abs(diff) < 86400) return rtf.format(-Math.round(diff / 3600), "hour");
   return rtf.format(-Math.round(diff / 86400), "day");
 }
+
+/**
+ * Current time for request-time server components (they render once per
+ * request, so reading the clock there is intended).
+ */
+export function requestTime(): number {
+  return Date.now();
+}

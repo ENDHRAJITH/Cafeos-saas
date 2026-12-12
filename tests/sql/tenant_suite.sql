@@ -570,4 +570,147 @@ do $$ begin
 end $$;
 commit;
 
+
+-- -----------------------------------------------------------------------------
+-- Phase 3: customer QR ordering
+-- -----------------------------------------------------------------------------
+update public.tenants set status = 'active' where id = '00000000-0000-0000-0000-00000000000a';
+update public.products set is_available = true, deleted_at = null where id = 'd000000a-0000-0000-0000-000000000001';
+grant usage on schema tst to service_role;
+grant execute on all functions in schema tst to service_role;
+
+create function tst.qr_order(p_qty int, p_total_delta int default 0) returns jsonb language sql as $$
+  select jsonb_build_object('subtotal_minor', 15000 * p_qty, 'discount_minor', 0, 'tax_minor', 750 * p_qty,
+    'tax_inclusive', false, 'service_charge_minor', 0, 'round_off_minor', 0,
+    'total_minor', 15750 * p_qty + p_total_delta, 'customer_name', 'Priya', 'customer_phone', '+919876543210')
+$$;
+create function tst.qr_items(p_qty int, p_product uuid default 'd000000a-0000-0000-0000-000000000001') returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('product_id', p_product, 'product_name', 'Classic Chicken Burger',
+    'unit_price_minor', 15000, 'quantity', p_qty, 'addons_total_minor', 0, 'line_subtotal_minor', 15000 * p_qty,
+    'tax_rate_bps', 500, 'tax_minor', 750 * p_qty, 'line_total_minor', 15750 * p_qty, 'notes', 'less spicy', 'addons', '[]'::jsonb))
+$$;
+grant execute on all functions in schema tst to service_role, authenticated, anon;
+
+begin;
+set local role service_role;
+do $$
+declare r jsonb; r2 jsonb;
+begin
+  r := public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'qr-test-key-0000000000001',
+                              tst.qr_order(2), tst.qr_items(2), '{"whatsapp_transactional": true, "evidence": {"wording": "test"}}');
+  perform tst.eq((r->>'created')::boolean::int, 1, 'QR order created');
+  perform tst.eq((select count(*) from public.orders where id = (r->>'order_id')::uuid
+                   and status = 'pending_payment' and payment_status = 'unpaid' and source = 'qr' and order_type = 'dine_in'), 1,
+                 'QR order waits for staff, unpaid, dine-in');
+  perform tst.eq((select count(*) from public.order_items where order_id = (r->>'order_id')::uuid), 1, 'QR order items written');
+  perform tst.eq((select count(*) from public.table_sessions where table_id = 'e000000a-0000-0000-0000-000000000005' and status = 'open'), 1,
+                 'table session opened');
+  perform tst.eq((select count(*) from public.restaurant_tables where id = 'e000000a-0000-0000-0000-000000000005' and status = 'occupied'), 1,
+                 'table marked occupied');
+  perform tst.eq((select count(*) from public.customers where tenant_id = '00000000-0000-0000-0000-00000000000a' and phone = '+919876543210'), 1,
+                 'customer captured by phone');
+  perform tst.eq((select count(*) from public.customer_consents where tenant_id = '00000000-0000-0000-0000-00000000000a' and purpose = 'transactional' and granted), 1,
+                 'ticked consent recorded');
+  perform tst.eq((select count(*) from public.customer_consents where tenant_id = '00000000-0000-0000-0000-00000000000a' and purpose = 'marketing'), 0,
+                 'unticked consent not recorded');
+
+  r2 := public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'qr-test-key-0000000000001',
+                               tst.qr_order(5), tst.qr_items(5));
+  perform tst.eq((r2->>'created')::boolean::int, 0, 'replayed checkout does not create a second order');
+  perform tst.eq(((r2->>'order_id') = (r->>'order_id'))::int, 1, 'replay returns the original order');
+
+  r2 := public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'qr-test-key-0000000000002',
+                               tst.qr_order(1), tst.qr_items(1));
+  perform tst.eq((select count(distinct table_session_id) from public.orders where id in ((r->>'order_id')::uuid, (r2->>'order_id')::uuid)), 1,
+                 'second order at the same table joins the open session');
+end $$;
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_aaaaaaaaaaaaaaaaaaaaaa',
+  'qr-test-key-0000000000003', tst.qr_order(1), tst.qr_items(1))$q$, 'P0001', 'rotated (old) QR token cannot order');
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000b', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000004', tst.qr_order(1), tst.qr_items(1))$q$, 'P0001', 'QR token of another tenant is not accepted');
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000005', tst.qr_order(1, 100), tst.qr_items(1))$q$, '23514', 'inconsistent order total rejected');
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000006', tst.qr_order(2), tst.qr_items(1))$q$, '23514', 'order subtotal must equal its lines');
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000007', tst.qr_order(1), tst.qr_items(1, 'd000000b-0000-0000-0000-000000000001'))$q$, 'P0001',
+  'product of another tenant cannot be ordered');
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'short', tst.qr_order(1), tst.qr_items(1))$q$, '23514', 'weak idempotency key rejected');
+commit;
+
+do $$ begin
+  perform tst.eq((select count(*) from public.kitchen_tickets k join public.orders o on o.id = k.order_id
+                   where o.idempotency_key like 'qr-test-key-%'), 0, 'unconfirmed QR orders never reach the kitchen');
+end $$;
+
+begin;
+set local role anon;
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000008', tst.qr_order(1), tst.qr_items(1))$q$, '42501', 'anon cannot call create_qr_order directly');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000009', tst.qr_order(1), tst.qr_items(1))$q$, '42501', 'staff cannot call create_qr_order directly');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000002"}', true);
+select tst.expect_error($q$select public.confirm_unpaid_order((select id from public.orders where idempotency_key = 'qr-test-key-0000000000001'))$q$,
+  'P0002', 'kitchen staff cannot see or confirm unpaid orders');
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select public.confirm_unpaid_order((select id from public.orders where idempotency_key = 'qr-test-key-0000000000001'));
+select tst.expect_error($q$select public.confirm_unpaid_order((select id from public.orders where idempotency_key = 'qr-test-key-0000000000001'))$q$,
+  '23514', 'an order cannot be confirmed twice');
+select tst.expect_error($q$select public.close_table_session('e000000a-0000-0000-0000-000000000005')$q$,
+  'P0001', 'table with open orders cannot be cleared');
+commit;
+
+do $$ begin
+  perform tst.eq((select count(*) from public.orders where idempotency_key = 'qr-test-key-0000000000001'
+                   and status = 'confirmed' and payment_status = 'unpaid'), 1, 'cashier confirms a pay-later order; it stays unpaid');
+  perform tst.eq((select count(*) from public.kitchen_tickets k join public.orders o on o.id = k.order_id
+                   where o.idempotency_key = 'qr-test-key-0000000000001'), 1, 'confirmed QR order reaches the kitchen');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'order.confirm_unpaid'), 1, 'pay-later confirmation audited');
+end $$;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select public.transition_order(id, 'cancelled', 'test cleanup') from public.orders
+ where idempotency_key in ('qr-test-key-0000000000001', 'qr-test-key-0000000000002');
+select public.close_table_session('e000000a-0000-0000-0000-000000000005');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.table_sessions where table_id = 'e000000a-0000-0000-0000-000000000005' and status = 'open'), 0,
+                 'manager clears the table once its orders are finished');
+  perform tst.eq((select count(*) from public.restaurant_tables where id = 'e000000a-0000-0000-0000-000000000005' and status = 'available'), 1,
+                 'cleared table is available again');
+end $$;
+
+update public.branch_settings set cash_orders_require_staff = false where tenant_id = '00000000-0000-0000-0000-00000000000a';
+begin;
+set local role service_role;
+do $$ declare r jsonb; begin
+  r := public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'qr-test-key-0000000000010',
+                              tst.qr_order(1), tst.qr_items(1));
+  perform tst.eq((select count(*) from public.orders where id = (r->>'order_id')::uuid and status = 'confirmed' and payment_status = 'unpaid'), 1,
+                 'branch without staff check sends unpaid QR orders straight through');
+end $$;
+commit;
+update public.branch_settings set cash_orders_require_staff = true, accepts_qr_orders = false where tenant_id = '00000000-0000-0000-0000-00000000000a';
+begin;
+set local role service_role;
+select tst.expect_error($q$select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb',
+  'qr-test-key-0000000000011', tst.qr_order(1), tst.qr_items(1))$q$, 'P0001', 'branch with QR ordering off refuses orders');
+commit;
+update public.branch_settings set accepts_qr_orders = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+
 \echo 'tenant suite: OK'
