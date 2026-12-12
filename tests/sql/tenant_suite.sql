@@ -1572,4 +1572,104 @@ select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-00
 commit;
 select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
 
+
+-- =============================================================================
+-- Phase 10: AI assistant (permission, plan, on/off switch, rate limit, usage log)
+-- =============================================================================
+\echo '--- phase 10: assistant'
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch,ai_assistant}', '{}');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_hint($q$select public.assistant_begin('00000000-0000-0000-0000-00000000000a')$q$, 'assistant_off', 'assistant is off until the business turns it on');
+select tst.expect_hint($q$select public.set_assistant_enabled('00000000-0000-0000-0000-00000000000a', true)$q$, 'forbidden', 'a manager cannot switch the assistant on');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_hint($q$select public.assistant_begin('00000000-0000-0000-0000-00000000000a')$q$, 'forbidden', 'a cashier cannot use the assistant');
+select tst.expect_error($q$insert into public.assistant_usage (tenant_id, user_id) values ('00000000-0000-0000-0000-00000000000a', auth.uid())$q$, '42501', 'usage rows cannot be written directly');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.set_assistant_enabled('00000000-0000-0000-0000-00000000000a', true);
+do $$ begin
+  perform tst.eq((select assistant_enabled from public.business_profile where tenant_id = '00000000-0000-0000-0000-00000000000a')::text, 'true', 'owner switches the assistant on');
+  perform tst.eq((select count(*) from public.audit_logs where tenant_id = '00000000-0000-0000-0000-00000000000a' and action = 'assistant.enabled'), 1, 'switching it on is audited');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+do $$ declare v uuid; begin
+  v := public.assistant_begin('00000000-0000-0000-0000-00000000000a');
+  perform set_config('tst.usage', v::text, false);
+  perform public.assistant_finish(v, 'ok', 'claude-opus-5-5', 1200, 300, 900, 2);
+  perform tst.eq((select outcome from public.assistant_usage where id = v), 'ok', 'a question is logged and closed');
+  perform tst.eq((select tool_calls from public.assistant_usage where id = v), 2, 'tool calls are recorded');
+  perform public.assistant_finish(v, 'error', 'x', 0, 0, 0, 0);
+  perform tst.eq((select outcome from public.assistant_usage where id = v), 'ok', 'a closed question cannot be rewritten');
+end $$;
+select tst.expect_hint($q$select public.assistant_finish(current_setting('tst.usage')::uuid, 'hacked', 'x', 0, 0, 0, 0)$q$, 'bad_outcome', 'unknown outcomes are refused');
+commit;
+-- Rate limit: 20 questions an hour per person.
+insert into public.assistant_usage (tenant_id, user_id, outcome)
+select '00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000004', 'ok' from generate_series(1, 19);
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_hint($q$select public.assistant_begin('00000000-0000-0000-0000-00000000000a')$q$, 'assistant_limit', 'the 21st question in an hour is refused');
+do $$ begin
+  perform tst.eq((select count(*) from public.assistant_usage where user_id <> auth.uid()), 0, 'a manager sees only their own questions');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+do $$ declare v uuid; begin
+  perform tst.eq((select count(*) from public.assistant_usage where user_id = 'a0000000-0000-0000-0000-000000000004'), 20, 'the owner sees the business''s usage');
+  v := public.assistant_begin('00000000-0000-0000-0000-00000000000a');
+  perform tst.eq((v is not null)::text, 'true', 'the limit is per person: the owner can still ask');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint($q$select public.assistant_begin('00000000-0000-0000-0000-00000000000a')$q$, 'forbidden', 'another business''s owner cannot use this assistant');
+do $$ begin
+  perform tst.eq((select count(*) from public.assistant_usage), 0, 'another business sees none of this usage');
+end $$;
+commit;
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports}', '{}');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint($q$select public.assistant_begin('00000000-0000-0000-0000-00000000000a')$q$, 'forbidden', 'no assistant without the ai_assistant feature (owners too)');
+select tst.expect_hint($q$select public.set_assistant_enabled('00000000-0000-0000-0000-00000000000a', true)$q$, 'not_in_plan', 'the switch needs the feature');
+commit;
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
+
+\echo '--- phase 10: support decisions'
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
+select tst.expect_hint($q$select public.record_support_decision('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), 'approved')$q$, 'forbidden', 'a manager cannot decide on support access');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint($q$select public.record_support_decision('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), 'approved')$q$, 'forbidden', 'another business''s owner cannot decide');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint($q$select public.record_support_decision('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), 'maybe')$q$, 'bad_decision', 'only known decisions are recorded');
+select public.record_support_decision('00000000-0000-0000-0000-00000000000a', 'cccccccc-0000-0000-0000-000000000001', 'approved');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.audit_logs where action = 'support.access_approved' and entity_id = 'cccccccc-0000-0000-0000-000000000001'
+                    and actor_id = 'a0000000-0000-0000-0000-000000000001'), 1, 'the owner''s decision is in the business audit log');
+end $$;
+
 \echo 'tenant suite: OK'

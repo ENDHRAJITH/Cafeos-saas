@@ -33,6 +33,7 @@ export async function platformSignIn(_prev: FormState, fd: FormData): Promise<Fo
     return { ok: false, message: "Invalid email or password." };
   }
   await auditPlatform({ actorId: data.user.id, actorType: "platform_user", action: "platform.login" });
+  // /platform sends the session on to the authenticator step when MFA is still needed.
   redirect("/platform");
 }
 

@@ -83,13 +83,13 @@ export async function resolveTenantBySlug(slug: string): Promise<TenantContext |
   }
   const key = `slug:${slug}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (hit && performance.now() - hit.at < TTL_MS) return hit.value;
 
   const { data, error } = await controlPlaneAdmin()
     .from("tenants").select(SELECT).eq("slug", slug).is("deleted_at", null).maybeSingle<Row>();
   if (error) throw new Error(`tenant lookup failed: ${error.message}`);
   const value = data ? toContext(data) : null;
-  cache.set(key, { at: Date.now(), value });
+  cache.set(key, { at: performance.now(), value });
   return value;
 }
 
@@ -97,14 +97,14 @@ export async function resolveTenantByHostname(hostname: string): Promise<TenantC
   if (isDedicatedMode()) return dedicatedTenant(); // every host of a dedicated deployment is its tenant
   const key = `host:${hostname}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (hit && performance.now() - hit.at < TTL_MS) return hit.value;
 
   const { data, error } = await controlPlaneAdmin()
     .from("tenant_domains").select("tenants ( slug )")
     .eq("hostname", hostname).eq("verification_status", "verified").maybeSingle<{ tenants: { slug: string } | null }>();
   if (error) throw new Error(`domain lookup failed: ${error.message}`);
   const value = data?.tenants ? await resolveTenantBySlug(data.tenants.slug) : null;
-  cache.set(key, { at: Date.now(), value });
+  cache.set(key, { at: performance.now(), value });
   return value;
 }
 

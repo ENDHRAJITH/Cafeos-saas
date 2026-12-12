@@ -11,6 +11,8 @@ validates input with zod (`src/lib/validation/`).
 | GET, POST | `/api/cron/billing` | `Authorization: Bearer $CRON_SECRET` | Daily: billing run, plan sync, billing emails, usage snapshots. Skipped in dedicated mode |
 | GET | `/t/[tenant]/reports/export?kind=&preset=|from=&to=&branch=` | Staff session + `reports.view` (`reports.financial` for profit) | CSV download; 402 when the report isn't in the plan |
 | GET, POST | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` | WhatsApp worker: outbox → queue → send (≈50 s budget). Works in shared and dedicated mode |
+| GET, POST | `/api/cron/maintenance` | `Authorization: Bearer $CRON_SECRET` | Daily: re-encrypts secrets still on an older key version (control plane + every data plane). Returns counts only |
+| POST | `/t/<slug>/assistant/ask` | Staff session + `assistant.use` + `ai_assistant` plan feature; same-origin; JSON ≤ 64 KB | AI assistant. Streams NDJSON events (`status`, `text`, `error`, `done`). 401/403/413/415/429/503 with a plain message |
 | GET | `/api/health` | none | Liveness: `{"status":"ok"}` |
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
 | GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery/magiclink), sets session, activates a pending staff invite, redirects |
@@ -27,6 +29,10 @@ validates input with zod (`src/lib/validation/`).
 | `approveTenant`, `rejectTenant`, `suspendTenant`, `reactivateTenant`, `retryProvisioning`, `runWorkerNow` | `app/platform/(console)/tenants/actions.ts` | super_admin / operations (per action) |
 | `savePlan` | `app/platform/(console)/plans/actions.ts` | super_admin / billing, and RLS |
 | `markInvoicePaid`, `voidInvoice`, `changeTenantPlan`, `saveBillingSettings`, `runBillingNow` | `app/platform/(console)/billing/actions.ts` | super_admin / billing; audited |
+| `startMfaEnrollment`, `verifyMfa` | `app/platform/mfa/actions.ts` | Signed-in platform user before MFA; rate-limited; audited |
+| `requestSupportAccess`, `endSupportAccess` | `app/platform/(console)/tenants/support-actions.ts` | super_admin / platform_admin / support; staff can only end their own grant; audited |
+| `decideSupportAccess` | `app/t/[tenant]/(app)/settings/support/actions.ts` | Business owner only (`settings.manage` + owner role); audited in both logs |
+| `setAssistantEnabled` | `app/t/[tenant]/(app)/assistant/actions.ts` | `settings.manage`; plan must include `ai_assistant`; audited in SQL |
 | `registerSharedDataPlane`, `setDataPlaneStatus` | `app/platform/(console)/infrastructure/actions.ts` | super_admin / operations |
 | `tenantSignIn`, `tenantSignOut`, `requestPasswordReset`, `setPassword` | `app/t/[tenant]/auth-actions.ts` | Rate-limited; membership checked |
 | `saveBusinessProfile` | `app/t/[tenant]/(app)/settings/actions.ts` | `settings.manage`, and RLS |
@@ -99,12 +105,20 @@ staff context, checks the permission and maps database errors to safe messages.
 | `set_inventory_settings(tenant, stage, allow_negative)` | authenticated | `inventory.manage` + `settings.manage` |
 | `report(tenant, kind, branch, from, to)` | authenticated | `reports.view` (+ `reports.financial` for `profit`); `basic_reports` for sales, `advanced_reports` for items/hours/staff/profit (hint `not_in_plan`); ≤ 366 days (`range_too_long`); branch must be the business's and visible to the caller |
 
+| `assistant_begin(tenant)` → usage id | authenticated | `assistant.use`, plan `ai_assistant`, business switch on (hint `assistant_off`), 20/h per person and 200/day per business (hint `assistant_limit`) |
+| `assistant_finish(usage, outcome, model, tokens…)` | authenticated | Only the caller's own pending row |
+| `set_assistant_enabled(tenant, enabled)` | authenticated | `settings.manage`; hint `not_in_plan` |
+| `record_support_decision(tenant, grant, decision)` | authenticated | Owner only; writes the business audit log |
+| `stale_integration_secrets`, `rewrap_integration_secret` | service_role | Key rotation |
+
 ## Control-plane RPCs
 
 | Function | Grant |
 |---|---|
 | `claim_provisioning_job(worker, lease)` | service_role |
-| `cp_put_secret`, `cp_get_secret` | service_role |
+| `cp_put_secret`, `cp_get_secret`, `cp_get_secret_v2` (ciphertext + key version) | service_role |
+| `cp_stale_secrets(version, limit)`, `cp_rewrap_secret(id, old_version, ciphertext, new_version)` | service_role |
+| `cp_request_support_access`, `cp_decide_support_access`, `cp_revoke_support_access`, `cp_active_support_grant` | service_role |
 | `cp_rate_limit_hit(key, limit, window)` | service_role |
 | `cp_run_billing(now)` | service_role |
 | `cp_mark_invoice_paid(invoice, method, reference, actor, paid_at)` | service_role |

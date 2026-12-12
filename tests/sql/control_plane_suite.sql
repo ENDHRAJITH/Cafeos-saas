@@ -82,7 +82,7 @@ rollback;
 
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000003"}', true);
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000003","aal":"aal2"}', true);
 do $$ begin
   perform tst.eq((select count(*) from public.tenants), 0, 'non-platform user sees no tenants');
 end $$;
@@ -91,7 +91,7 @@ rollback;
 
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002"}', true);
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002","aal":"aal2"}', true);
 do $$
 declare n int;
 begin
@@ -104,7 +104,7 @@ rollback;
 
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001"}', true);
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001","aal":"aal2"}', true);
 do $$
 declare n int;
 begin
@@ -128,7 +128,7 @@ do $$ begin
 end $$;
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001"}', true);
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001","aal":"aal2"}', true);
 select tst.expect_error($$select public.cp_get_secret(gen_random_uuid())$$, '42501', 'even super admins cannot read secrets via the API');
 rollback;
 
@@ -264,7 +264,7 @@ end $$;
 -- Access
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002"}', true);
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002","aal":"aal2"}', true);
 select tst.expect_error($$select public.cp_run_billing(now())$$, '42501', 'platform users cannot run billing directly');
 select tst.expect_error($$select public.cp_mark_invoice_paid(gen_random_uuid(), 'upi', 'x', null)$$, '42501', 'platform users cannot mark invoices paid via the API');
 do $$ declare n int; begin
@@ -278,6 +278,111 @@ begin;
 set local role anon;
 select tst.expect_error($$select count(*) from public.platform_invoices$$, '42501', 'anon cannot read invoices');
 select tst.expect_error($$select count(*) from public.email_outbox$$, '42501', 'anon cannot read the email outbox');
+rollback;
+
+
+-- =============================================================================
+-- Phase 10: MFA, secret rotation, support access
+-- =============================================================================
+\echo '--- phase 10: platform security'
+do $$ begin
+  perform tst.eq((select bool_and(mfa_required) from public.platform_users), true, 'MFA is required for every platform account');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001","aal":"aal1"}', true);
+do $$ begin
+  perform tst.eq((cp.platform_role() is null)::text, 'true', 'no platform role before MFA (aal1)');
+  perform tst.eq((select count(*) from public.tenants), 0, 'an aal1 session sees no businesses');
+  perform tst.eq((select count(*) from public.platform_invoices), 0, 'an aal1 session sees no invoices');
+  perform tst.eq((select count(*) from public.platform_users), 1, 'an aal1 session can still read its own staff row');
+end $$;
+rollback;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001"}', true);
+do $$ begin
+  perform tst.eq((cp.platform_role() is null)::text, 'true', 'a session without an aal claim counts as aal1');
+end $$;
+rollback;
+update public.platform_users set mfa_required = false where id = '90000000-0000-0000-0000-000000000002';
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002","aal":"aal1"}', true);
+do $$ begin
+  perform tst.eq(cp.platform_role()::text, 'support', 'an account with MFA switched off keeps its role at aal1');
+end $$;
+rollback;
+update public.platform_users set mfa_required = true where id = '90000000-0000-0000-0000-000000000002';
+
+-- Secrets
+select public.cp_put_secret('platform', null, 'rotation.test', 'old-ciphertext', 1);
+do $$ declare v_id uuid; begin
+  perform tst.eq((select count(*) from public.cp_stale_secrets(2)), (select count(*) from private.secrets where key_version <> 2), 'stale secrets are listed by key version');
+  select id into v_id from private.secrets where name = 'rotation.test';
+  perform tst.eq((select key_version from public.cp_get_secret_v2(v_id)), 1, 'ciphertext comes back with its key version');
+  perform tst.eq(public.cp_rewrap_secret(v_id, 2, 'x', 3), false, 'rewrap refuses when the version changed underneath');
+  perform tst.eq(public.cp_rewrap_secret(v_id, 1, 'new-ciphertext', 2), true, 'rewrap swaps the ciphertext and version');
+  perform tst.eq((select ciphertext from private.secrets where id = v_id), 'new-ciphertext', 'rewrapped ciphertext stored');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000001","aal":"aal2"}', true);
+select tst.expect_error($$select * from public.cp_stale_secrets(1)$$, '42501', 'platform users cannot list secrets');
+select tst.expect_error($$select public.cp_rewrap_secret(gen_random_uuid(), 1, 'x', 2)$$, '42501', 'platform users cannot rewrap secrets');
+rollback;
+
+-- Support access
+select tst.expect_hint($$select public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'short', 2)$$,
+  'reason_required', 'support access needs a real reason');
+select tst.expect_hint($$select public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'Menu photos not loading for the owner', 48)$$,
+  'bad_hours', 'support access is at most 24 hours');
+do $$ declare g uuid; begin
+  g := public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'Menu photos not loading for the owner', 2);
+  perform set_config('tst.grant', g::text, false);
+  perform tst.eq((select count(*) from public.cp_active_support_grant('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002')), 0,
+                 'a request gives no access until the owner approves');
+end $$;
+select tst.expect_hint($$select public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'Another reason for access', 1)$$,
+  'already_open', 'one open request at a time');
+select tst.expect_hint($$select public.cp_decide_support_access(current_setting('tst.grant')::uuid, '7e000000-0000-0000-0000-000000000002', true, 'Owner B')$$,
+  'not_open', 'another business cannot approve the request');
+select public.cp_decide_support_access(current_setting('tst.grant')::uuid, '7e000000-0000-0000-0000-000000000001', true, 'Owner A');
+do $$ begin
+  perform tst.eq((select count(*) from public.cp_active_support_grant('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002')), 1,
+                 'approved access is live');
+  perform tst.eq((select count(*) from public.cp_active_support_grant('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001')), 0,
+                 'access is only for the staff member who asked');
+  perform tst.eq((select round(extract(epoch from expires_at - starts_at) / 3600) from public.support_access_grants where id = current_setting('tst.grant')::uuid), 2,
+                 'access runs for the requested hours from approval');
+end $$;
+select tst.expect_hint($$select public.cp_decide_support_access(current_setting('tst.grant')::uuid, '7e000000-0000-0000-0000-000000000001', false, 'Owner A')$$,
+  'not_open', 'a decision cannot be changed afterwards');
+update public.support_access_grants set starts_at = now() - interval '3 hours', expires_at = now() - interval '1 hour' where id = current_setting('tst.grant')::uuid;
+do $$ begin
+  perform tst.eq((select count(*) from public.cp_active_support_grant('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002')), 0,
+                 'expired access gives nothing');
+  perform set_config('tst.grant2', public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'Follow-up on the photo issue', 1)::text, false);
+  perform tst.eq((select status from public.support_access_grants where id = current_setting('tst.grant')::uuid), 'expired', 'an expired grant is closed when asking again');
+end $$;
+select public.cp_decide_support_access(current_setting('tst.grant2')::uuid, '7e000000-0000-0000-0000-000000000001', true, 'Owner A');
+select public.cp_revoke_support_access(current_setting('tst.grant2')::uuid, '7e000000-0000-0000-0000-000000000001', 'Owner A');
+do $$ begin
+  perform tst.eq((select count(*) from public.cp_active_support_grant('7e000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002')), 0,
+                 'revoked access gives nothing');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002","aal":"aal2"}', true);
+select tst.expect_error($$select public.cp_request_support_access('7e000000-0000-0000-0000-000000000001', auth.uid(), 'Self-approved access please', 24)$$,
+  '42501', 'support staff cannot create grants through the API');
+select tst.expect_error($$select public.cp_decide_support_access(current_setting('tst.grant2')::uuid, '7e000000-0000-0000-0000-000000000001', true, 'me')$$,
+  '42501', 'support staff cannot approve their own access');
+do $$ declare n int; begin
+  update public.support_access_grants set status = 'approved', approved_by_tenant = true;
+  get diagnostics n = row_count;
+  perform tst.eq(n, 0, 'support staff cannot edit grants directly');
+end $$;
 rollback;
 
 \echo 'control plane suite: OK'

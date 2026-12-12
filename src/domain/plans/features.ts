@@ -63,5 +63,6 @@ export function permissionFeature(permission: string): FeatureKey | null {
   if (permission === "loyalty.manage") return "loyalty";
   if (permission.startsWith("notifications.")) return "whatsapp";
   if (permission.startsWith("reports.")) return "basic_reports";
+  if (permission === "assistant.use") return "ai_assistant";
   return null;
 }

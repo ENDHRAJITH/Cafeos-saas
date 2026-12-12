@@ -14,6 +14,10 @@
    select id, email, 'Founder', 'super_admin' from auth.users where email = 'you@example.com';
    ```
 
+   Platform users must set up an authenticator app (TOTP) at their first sign-in. Under
+   **Authentication → Sign In / Providers → Multi-Factor**, make sure TOTP is enabled (it is by
+   default).
+
 4. Set the plan prices in **Platform → Plans**. They are seeded at 0 and are never hardcoded.
 
 ## 2. Shared data plane (Starter tenants)
@@ -48,6 +52,8 @@ automating it is not done yet (ROADMAP).
    `Authorization: Bearer $CRON_SECRET`.
    `vercel.json` also runs `/api/cron/billing` once a day (01:17 UTC): billing run, plan sync to data planes,
    billing emails and usage snapshots. It is safe to run more than once a day.
+   `/api/cron/maintenance` runs daily (02:41 UTC). It re-encrypts secrets still on an older key
+   version, and does nothing when all are current.
 4. Health checks:
    - `GET /api/health` is liveness.
    - `GET /api/health?deep=1` is readiness (checks the control-plane DB).
@@ -119,3 +125,27 @@ PG_TEST_URL=postgresql://postgres@localhost:5432/postgres npm run test:sql
 ```bash
 npm run typecheck && npm run lint && npm run build
 ```
+
+## Go-live checklist (Supabase + Vercel)
+
+1. **Control-plane Supabase project**: apply `supabase/control-plane/migrations/*.sql` in order.
+   Create your login, insert it into `platform_users`, and check TOTP MFA is enabled.
+2. **Shared data-plane Supabase project**: apply `supabase/tenant/migrations/*.sql` in order.
+   Set the Site URL, redirect URLs and the 3 email templates (section 2), plus custom SMTP.
+3. **Vercel**: import the repo and set:
+   - `APP_URL`, `PLATFORM_ROOT_DOMAIN`
+   - `CONTROL_PLANE_SUPABASE_URL`, `CONTROL_PLANE_SUPABASE_ANON_KEY`,
+     `CONTROL_PLANE_SUPABASE_SERVICE_ROLE_KEY` (mark them **Sensitive**)
+   - `SECRETS_ENCRYPTION_KEY` (`openssl rand -base64 32`; keep a backup copy in a password
+     manager) and `SECRETS_KEY_VERSION=1`
+   - `CRON_SECRET` (`openssl rand -hex 32`)
+   - optional: `ANTHROPIC_API_KEY`, `CLOUDINARY_URL`, `RESEND_API_KEY` + `EMAIL_FROM`, and the
+     Supabase/Vercel provisioning tokens for Professional/Enterprise plans.
+   - Never set `*_API_BASE`, `*_ALLOW_TEST_API` or `WHATSAPP_GATEWAY_ALLOW_INSECURE`.
+4. Deploy, open `/platform/login`, sign in and enrol MFA. Register the shared pool in
+   **Platform → Infrastructure** and set plan prices in **Platform → Plans**.
+5. Register a test cafe from `/register`, approve it, sign in as its owner and walk through
+   the setup checklist on the Overview page.
+6. Check `GET /api/health?deep=1`, and that the 4 crons show in Vercel → Settings → Cron Jobs.
+7. Optional: run a short load test against a staging URL:
+   `npm run load-test -- --url https://<staging>/order/<slug>/<qr-token> --concurrency 20 --duration 30`.

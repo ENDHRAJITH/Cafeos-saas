@@ -84,6 +84,13 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
 `with check (app.can_write(tenant_id) and app.has_permission(tenant_id,'menu.manage'))`.
 `anon` has no table access at all; the public QR menu will be served through server code.
 
+### AI assistant (Phase 10)
+
+- Permission `assistant.use` (admin and manager by default) maps to plan feature `ai_assistant`.
+- `business_profile.assistant_enabled` is the business switch (off by default).
+- `assistant_usage` has one row per question: outcome, model, tokens and tool calls (never the
+  question text). Staff read their own rows; `settings.manage` reads all of them.
+
 ### Plan features (Phase 9)
 
 `app.permission_feature(permission)` maps a permission to the plan feature it needs; `app.has_permission` requires
@@ -171,7 +178,7 @@ returns sales / items / hours / staff / profit as JSON (see `docs/API.md`).
 
 | Table | Purpose |
 |---|---|
-| platform_users | SaaS staff: `super_admin`, `support`, `billing`, `operations` |
+| platform_users | SaaS staff: `super_admin`, `support`, `billing`, `operations`. `mfa_required` (default true): `cp.platform_role()` needs an `aal2` session |
 | subscription_plans | Plans, editable in the console; prices start at 0 and are never hardcoded |
 | data_planes | Shared pools and dedicated projects (URL, status, capacity) |
 | tenants | Business, owner, slug (validated + reserved list), lifecycle status, reasons |
@@ -187,7 +194,7 @@ returns sales / items / hours / staff / profit as JSON (see `docs/API.md`).
 | tenant_integrations | Integration metadata; secrets live in `private.secrets` |
 | private.secrets | AES-256-GCM ciphertexts, unique per (owner_type, owner_id, name), service role only |
 | provisioning_jobs, provisioning_job_events | Durable job engine + timeline |
-| support_access_grants | Time-boxed (≤ 24 h), reasoned support access |
+| support_access_grants | Support access: reason, 1–24 h, `status` requested → approved/declined → revoked/expired, owner's decision and time. One open request per staff member and business |
 | platform_audit_logs | Append-only platform audit |
 | private.rate_limits | Fixed-window counters behind `cp_rate_limit_hit` |
 

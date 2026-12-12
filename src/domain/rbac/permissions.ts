@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   "branches.manage", "settings.manage", "integrations.manage",
   "notifications.view", "notifications.manage",
   "audit.view",
+  "assistant.use",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

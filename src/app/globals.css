@@ -12,6 +12,8 @@
   --color-brand-50: #eef7f1;
   --color-brand-100: #d5ecdd;
   --color-brand-200: #a9d8bb;
+  --color-brand-300: #78c095;
+  --color-brand-400: #4aa271;
   --color-brand-500: #2f855a;
   --color-brand-600: #1f6b45;
   --color-brand-700: #175636;   /* primary */
@@ -26,19 +28,27 @@
   --color-fresh-500: #22c55e;   /* accent */
 
   --color-ink-900: #1c2420;     /* charcoal text */
+  --color-ink-800: #2b3430;
   --color-ink-700: #3b4540;
+  --color-ink-600: #505b55;
   --color-ink-500: #66716b;
+  --color-ink-400: #8b958f;
   --color-ink-300: #b8c0bb;
+  --color-ink-200: #d3d9d5;
   --color-ink-100: #e7ebe8;
   --color-ink-50: #f4f6f5;
 
   --color-danger-50: #fdf0ef;
+  --color-danger-100: #f9dcd9;
   --color-danger-600: #c0362c;
   --color-danger-700: #9b2a22;
   --color-warning-50: #fdf6e7;
+  --color-warning-500: #d69e2e;
   --color-warning-600: #b7791f;
+  --color-warning-700: #975a16;
   --color-warning-800: #7a4f12;
   --color-info-50: #eef4fb;
+  --color-info-600: #2f6aa8;
   --color-info-700: #24548a;
 
   --radius-card: 0.875rem;

@@ -369,10 +369,57 @@ limited to the staff member's branches.
 - POS and QR checkout still show the coupon box on plans without loyalty (the code is refused with a clear message).
 - Plan changes are made by platform staff; there is no self-serve upgrade/downgrade.
 
-## Phase 10: AI assistant, hardening, scale
+## Phase 10: AI assistant, hardening, scale (done, except tier migration)
 
-- AI assistant, with read-only tools scoped to the tenant's permissions.
-- Load testing, pool rebalancing and tenant migration between tiers.
+**AI assistant** (`/t/<slug>/assistant`)
+- Built on Claude through the Messages API with a manual tool loop. Model `claude-opus-5-5`,
+  adaptive thinking, streaming. Refusal fallback is on (`fallbacks: "default"`).
+- 5 read-only tools: reports, orders, low stock, menu, customers. Each tool runs under the
+  staff member's own RLS session and is re-checked against their permissions and branches.
+  Tool input is validated with zod.
+- Phones are masked and money is converted to rupees before reaching the model. The business
+  switch is off by default.
+- Rate limits are 20 questions/hour per person and 200/day per business. Usage is logged
+  (no question text).
+- Managed Agents was considered. It was not used because the tools must run inside this app
+  under the staff member's session.
+- **Not live-tested against the real Claude API**: this environment cannot reach
+  api.anthropic.com. It was tested against a local stub that checks every request field.
+
+**Hardening**
+- Platform MFA (TOTP), enforced in the database: every control-plane read needs `aal2`.
+- Support access with owner consent, time limits, read-only diagnostics and both audit logs.
+- Content-Security-Policy and COOP headers.
+- Secret key rotation: `SECRETS_PREVIOUS_KEYS` plus the daily `/api/cron/maintenance` re-encrypt.
+- Fixed: a platform-mode prerender error in the tenant cache (`Date.now()` → `performance.now()`).
+- Browser tests were run against a real local control plane (GoTrue + PostgREST): MFA
+  enrol/verify, the support flow, CSP (0 violations) and key rotation.
+
+**Load test** (`npm run load-test`, one 4-core container that also ran Postgres, GoTrue and
+PostgREST; production build)
+
+| Target | Concurrency | Throughput | p50 | p99 | Errors |
+|---|---|---|---|---|---|
+| QR menu page | 20 | 41 req/s | 468 ms | 946 ms | 0 / 825 |
+| Health + landing | 20 | 468 req/s | 42 ms | 74 ms | 0 / 4688 |
+
+This is a lower bound. On Vercel, functions scale out and Supabase runs on its own hardware.
+Repeat the test against staging before a big launch.
+
+**UI/UX**
+- Grouped sidebar (Today / Insights & growth / Stock & costs / Setup / Settings) and a mobile
+  slide-in drawer for the cafe workspace and the platform console.
+- Sticky header with the user's initials, a split-screen sign-in, and an Overview page with
+  quick actions, a setup progress bar and a pending-support banner.
+- Redesigned assistant on/off screen and compact stat cards on phones.
+
+**Not done**
+- Pool rebalancing and moving a tenant between tiers (shared → dedicated DB → dedicated
+  deployment). Today a tier change means a new provisioning job plus a manual data copy
+  (DEPLOYMENT.md §6, backups/restore). A safe move needs a write freeze, `pg_dump` of the
+  tenant's rows, restore, verification and a resolver switch. Next phase.
+- MFA for tenant staff (owners included); an in-app platform MFA reset.
+- CSP nonces (`'unsafe-inline'` is still allowed for scripts).
 
 ## Known limitations
 

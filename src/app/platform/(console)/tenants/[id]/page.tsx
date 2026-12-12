@@ -17,6 +17,7 @@ import { controlPlaneSession } from "@/lib/supabase/control-plane";
 import { formatMoney } from "@/domain/money";
 import { INFRASTRUCTURE_LABEL, type InfrastructureModel } from "@/domain/plans/features";
 import { formatDateTime } from "@/lib/utils";
+import { SupportAccessCard } from "./support-card";
 import { approveTenant, reactivateTenant, rejectTenant, retryProvisioning, suspendTenant } from "../actions";
 
 export default function TenantDetailPage({ params }: PageProps<"/platform/tenants/[id]">) {
@@ -87,6 +88,8 @@ async function Detail({ params }: { params: PageProps<"/platform/tenants/[id]">[
           </CardContent>
         </Card>
       )}
+
+      <SupportAccessCard tenantId={t.id} user={user} active={t.status === "active"} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

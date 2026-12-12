@@ -148,17 +148,49 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have
-logins to tenant data planes. `support_access_grants` (reason, ≤ 24 h, audited) is the
-designed path for support access; the UI that uses it is not built yet (see ROADMAP).
+logins to tenant data planes. `support_access_grants` is the only path to support access (Phase 10):
+
+1. A `super_admin`, `platform_admin` or `support` user asks from the tenant page, giving a
+   reason (≥ 10 characters) and a duration of 1–24 hours. Nothing is visible yet.
+2. The **business owner** (no other role) approves or declines in Settings → Support access.
+   The clock starts at approval. They can end it at any time; it also expires on its own.
+3. While it is live, only the staff member who asked can open a read-only support view.
+   It shows counts, branch names, WhatsApp connection health and the latest orders' number,
+   status and total. Customer names, phones, notes, payment references and secrets are not
+   queried.
+4. Every request, decision and view is written to `platform_audit_logs`. Owner decisions and
+   every view are also written to the business's own `audit_logs` (`actor_type =
+   platform_support`).
+
+The grant functions (`cp_request/decide/revoke_support_access`, `cp_active_support_grant`)
+are `service_role` only. The server checks the platform role or owner role first, and SQL
+tests prove a support user cannot approve their own request or edit grant rows.
+
+## Platform MFA
+
+- `platform_users.mfa_required` defaults to true. `cp.platform_role()` returns a role only
+  when the session JWT is `aal2`, so **every** RLS read policy in the control plane needs a
+  completed TOTP check. An `aal1` session can read only its own `platform_users` row.
+- The app sends a signed-in user to `/platform/mfa` to enrol (QR code plus manual key) or to
+  enter a code. Server actions refuse until the session is `aal2`. Attempts are rate-limited
+  (8 per 15 min), and success and failure are audited.
+- If a staff member loses their phone, a super admin removes the factor in the Supabase
+  dashboard (Authentication → Users → the user → MFA). The user then enrols again.
 
 ## Secrets
 
 - AES-256-GCM with a random 96-bit IV. The AAD is `owner_type:owner_id:name`, so a ciphertext
   copied onto another row fails authentication.
-- `private.secrets` is reachable only through `cp_put_secret` / `cp_get_secret`, which are
+- `private.secrets` is reachable only through `cp_put_secret` / `cp_get_secret(_v2)`, which are
   granted to `service_role` only. A SQL test proves a super-admin JWT cannot read them.
-- The key version is stored with each secret (`SECRETS_KEY_VERSION`). Rotation is a
-  re-encrypt job, which is not automated yet.
+- Each secret stores its key version. Decryption picks the key by version from
+  `SECRETS_ENCRYPTION_KEY` (current) or `SECRETS_PREVIOUS_KEYS` (older ones).
+- **Rotation:** move the current key into `SECRETS_PREVIOUS_KEYS` as `<version>:<key>`, set a
+  new `SECRETS_ENCRYPTION_KEY` and a higher `SECRETS_KEY_VERSION`, then deploy. The daily
+  `/api/cron/maintenance` job (or a manual call) re-encrypts every control-plane secret and
+  every data plane's integration secrets. It uses compare-and-swap, so a concurrent write is
+  never lost. Once it reports `rewrapped` with no failures, remove the old key. This was
+  tested end to end: rotate, re-encrypt, drop the old key, and the app still works.
 
 ## Abuse controls
 
@@ -167,7 +199,16 @@ designed path for support access; the UI that uses it is not built yet (see ROAD
 - Registration has a honeypot field.
 - The cron endpoint requires `Authorization: Bearer $CRON_SECRET`, compared in constant time.
 - Security headers are set in the proxy: `X-Frame-Options: DENY`, `nosniff`,
-  `Referrer-Policy`, `Permissions-Policy` and HSTS in production.
+  `Referrer-Policy`, `Permissions-Policy`, HSTS, `Cross-Origin-Opener-Policy: same-origin` and a
+  Content-Security-Policy. The CSP has `default-src 'self'`, `connect-src 'self'`,
+  `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`;
+  images may come from any https origin (menu photos). `script-src` still allows
+  `'unsafe-inline'`, because the App Router streams inline bootstrap scripts and cached pages
+  cannot carry per-request nonces. No third-party script origin is allowed. Browser tests
+  showed no CSP violations on public, staff or platform pages.
+- AI assistant: same-origin check, JSON-only, a body size cap, and per-person (20/h) and
+  per-business (200/day) limits in SQL. The model only gets read-only tools, which run under
+  the staff member's own RLS session and are re-checked against their permissions.
 
 ## Auditing
 
@@ -180,7 +221,9 @@ designed path for support access; the UI that uses it is not built yet (see ROAD
 
 ## Known gaps (tracked in ROADMAP.md)
 
-- MFA enrolment for platform users (`mfa_required` exists; enforcement is not built).
-- No Content-Security-Policy yet, because nonces are needed once payment scripts are added.
-- Support-access UI and session impersonation are not built.
-- Secret key rotation is a manual procedure.
+- CSP `script-src` allows `'unsafe-inline'` (see above). Moving to nonces needs dynamic
+  rendering of every page and should come with a payment gateway's scripts.
+- Tenant staff accounts (owners included) have no MFA yet. MFA is enforced for platform staff
+  only.
+- Support access is read-only diagnostics. There is no impersonation, by design.
+- Platform MFA reset is done in the Supabase dashboard; there is no in-app reset.

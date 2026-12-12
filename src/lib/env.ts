@@ -31,6 +31,7 @@ const serverEnvSchema = z.object({
   DEDICATED_DATA_PLANE_ANON_KEY: z.string().optional(),
   DEDICATED_DATA_PLANE_SERVICE_ROLE_KEY: z.string().optional(),
   SECRETS_KEY_VERSION: z.coerce.number().int().positive().default(1),
+  SECRETS_PREVIOUS_KEYS: z.string().optional(),
 
   /** Shared secret for Vercel Cron / scheduler calls to /api/cron/* */
   CRON_SECRET: z.string().min(24),
