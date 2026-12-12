@@ -12,9 +12,11 @@ export async function syncTenantToDataPlane(tenantId: string, dataPlaneStatus: "
   if (!t) throw new Error("tenant not found");
   invalidateTenantCache(t.slug);
 
+  // The newest subscription (at most one is live, and it is the newest); a limited (unpaid) or ended one keeps its plan's
+  // features so the read-only workspace can still show its data.
   const { data: sub } = await cp.from("tenant_subscriptions")
     .select("subscription_plans ( code, features, limits )")
-    .eq("tenant_id", tenantId).in("status", ["trialing", "active", "past_due", "grace"]).maybeSingle<{
+    .eq("tenant_id", tenantId).order("created_at", { ascending: false }).limit(1).maybeSingle<{
       subscription_plans: { code: string; features: string[]; limits: Record<string, unknown> } | null;
     }>();
 

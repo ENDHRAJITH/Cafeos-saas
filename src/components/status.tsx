@@ -26,9 +26,17 @@ const SUB: Record<string, [string, BadgeTone]> = {
   active: ["Active", "success"],
   past_due: ["Past due", "warning"],
   grace: ["Grace period", "warning"],
-  suspended: ["Suspended", "danger"],
+  suspended: ["Limited (unpaid)", "danger"],
   cancelled: ["Cancelled", "neutral"],
   expired: ["Expired", "neutral"],
+};
+
+const INVOICE: Record<string, [string, BadgeTone]> = {
+  draft: ["Draft", "neutral"],
+  open: ["Due", "warning"],
+  paid: ["Paid", "success"],
+  void: ["Void", "neutral"],
+  uncollectible: ["Uncollectible", "danger"],
 };
 
 function make(map: Record<string, [string, BadgeTone]>) {
@@ -41,3 +49,4 @@ function make(map: Record<string, [string, BadgeTone]>) {
 export const TenantStatusBadge = make(TENANT);
 export const JobStatusBadge = make(JOB);
 export const SubscriptionStatusBadge = make(SUB);
+export const InvoiceStatusBadge = make(INVOICE);

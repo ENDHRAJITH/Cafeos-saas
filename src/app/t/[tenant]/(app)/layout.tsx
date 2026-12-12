@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Armchair, Building2, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, MessageCircle, Percent, Gift, Tag, Contact, Boxes, Truck, Receipt, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
+import { Armchair, Building2, ChartColumn, Calculator, CalendarCheck, ChefHat, ClipboardList, LayoutDashboard, LogOut, MessageCircle, Percent, Gift, Tag, Contact, Boxes, Truck, Receipt, ReceiptText, Wallet, Settings, UserRound, Users, UtensilsCrossed } from "lucide-react";
 import { NavLink } from "@/components/shell/nav-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -36,8 +36,9 @@ function navItems(ctx: StaffContext, base: string): NavItem[] {
     { href: base, label: "Overview", icon: LayoutDashboard, exact: true },
     ctx.can("pos.use") && { href: `${base}/pos`, label: "POS billing", icon: Calculator },
     ctx.can("orders.view") && { href: `${base}/orders`, label: "Orders", icon: ClipboardList },
-    ctx.can("kitchen.view") && { href: `${base}/kitchen`, label: "Kitchen", icon: ChefHat },
+    ctx.can("kitchen.view") && ctx.hasFeature("kitchen_display") && { href: `${base}/kitchen`, label: "Kitchen", icon: ChefHat },
     ctx.can("pos.close_day") && { href: `${base}/day-close`, label: "Day close", icon: CalendarCheck },
+    ctx.can("reports.view") && { href: `${base}/reports`, label: "Reports", icon: ChartColumn },
     ctx.can("customers.view") && { href: `${base}/customers`, label: "Customers", icon: Contact },
     ctx.can("loyalty.manage") && { href: `${base}/offers`, label: "Offers & coupons", icon: Tag },
     ctx.can("inventory.view") && { href: `${base}/inventory`, label: "Inventory", icon: Boxes },
@@ -51,8 +52,9 @@ function navItems(ctx: StaffContext, base: string): NavItem[] {
     ctx.can("dashboard.view") && { href: `${base}/settings`, label: "Business settings", icon: Settings, exact: true },
     ctx.can("menu.view") && { href: `${base}/settings/taxes`, label: "Tax rates", icon: Percent },
     ctx.can("settings.manage") && { href: `${base}/settings/payments`, label: "Payments", icon: Wallet },
+    ctx.can("settings.manage") && { href: `${base}/settings/billing`, label: "Plan & billing", icon: ReceiptText },
     ctx.can("loyalty.manage") && { href: `${base}/settings/loyalty`, label: "Loyalty points", icon: Gift },
-    ctx.can("integrations.manage") && { href: `${base}/settings/whatsapp`, label: "WhatsApp", icon: MessageCircle },
+    ctx.can("integrations.manage") && ctx.hasFeature("whatsapp") && { href: `${base}/settings/whatsapp`, label: "WhatsApp", icon: MessageCircle },
     { href: `${base}/account`, label: "My account", icon: UserRound },
   ];
   return items.filter((i): i is NavItem => Boolean(i));

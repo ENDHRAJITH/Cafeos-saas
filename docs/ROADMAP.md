@@ -317,15 +317,57 @@ redirect with "denied". QR menu renders the new layout; 0 browser errors.
 ### Not done in Phase 8 (carried forward)
 
 - Supplier invoices and payments, stock transfers, FIFO/expiry alerts, low-stock WhatsApp alerts.
-- Plan features are not enforced per module: only `advanced_permissions` is checked, so a plan without
-  `inventory` still sees Inventory if the role allows it (same as POS/CRM today). Enforce in Phase 9 with billing.
+- ~~Plan features are not enforced per module~~ (done in Phase 9).
 - Cloudinary has not been run against a real Cloudinary account; no demo photos are seeded.
 
-## Phase 9: reports, billing, platform analytics
+## Phase 9: reports, billing, plan features, platform analytics
 
-- Sales, product mix, peak hours, food cost and staff reports from real data.
-- Platform subscription invoices, usage snapshots and plan limits enforcement.
-- Transactional email (Resend).
+**Plan features are enforced in the database.** `app.has_permission` now also needs the plan feature behind the
+permission (`app.permission_feature`): `pos.*` → pos, `inventory.*` → inventory, `recipes.manage` → recipes,
+suppliers/purchases → suppliers, `expenses.*` → expenses, customers/feedback → crm, `loyalty.manage` → loyalty,
+`notifications.*` → whatsapp, `reports.*` → basic_reports. Owners are not exempt. Orders, kitchen tickets and the
+menu are never switched off. Coupons/points (loyalty), WhatsApp order updates (whatsapp) and QR ordering
+(qr_ordering) are checked inside their functions too. The app mirrors the same map (`permissionFeature`): nav items
+hide, pages redirect to the overview with "isn't included in your plan", and actions refuse with the same message.
+
+**Reports (`/reports`).** One `public.report()` function (sales, items, hours, staff, profit), computed from
+orders, payments, the stock ledger and expenses, in the branch's time zone; ranges up to one year; branch filter
+limited to the staff member's branches.
+- Sales: totals, cancelled, average bill, customers, by day / source / order type / payment method / branch.
+- Items: top sellers, categories, variants, revenue share.
+- Peak hours: orders by hour, day × hour heatmap.
+- Staff: POS bills by biller, payments by who recorded them, QR orders.
+- Profit (`reports.financial`): net sales, food cost from recipes, wastage, expenses by category, with warnings when
+  stock deductions or wastage have no ingredient price.
+- Sales is on every plan with `basic_reports`; the others need `advanced_reports`.
+- CSV download for each report (formula-safe cells). The overview shows a real "Last 7 days" chart.
+
+**Platform billing (control plane).**
+- `platform_settings`: seller name/address/GSTIN, invoice prefix, tax %, due days, payment instructions.
+- Daily billing run (`/api/cron/billing`, also "Run billing now" in the console): trial ends → active + invoice;
+  period end → renew + invoice (or cancel); unpaid past due → `past_due` with grace days from the plan + email;
+  grace over → subscription `suspended` ("Limited"), the business's data plane goes read-only + email. Paid plans
+  only get invoices (price 0 = no invoice). Invoice numbers `PREFIX-YYYYMM-NNNN`, one invoice per period.
+- Console: Billing page (MRR, due, overdue, trials ending, limited businesses), invoice page (print, record a
+  manual payment with method + reference, void with reason), billing settings, change plan on a business. All
+  billing actions need super_admin or billing and are audited. The platform overview shows MRR, overdue
+  invoices, sign-ups and orders this month.
+- Business side: **Plan & billing** page (`settings.manage`): plan, status, trial/period dates, usage vs limits,
+  what the plan includes, invoices with a printable view.
+- Usage snapshots (orders this month, staff, branches, products, WhatsApp messages sent) are captured daily.
+- Email: `email_outbox` (deduped) sent through Resend (`RESEND_API_KEY`, `EMAIL_FROM`): invoice issued, payment
+  received, payment overdue, service limited. Without the key, emails are marked skipped, never faked.
+
+### Not done in Phase 9 (carried forward)
+
+- No payment gateway for subscriptions: payments are recorded manually by platform billing staff.
+- The platform billing UI was not browser-tested (the e2e stack runs in dedicated mode without a control plane);
+  the billing logic is covered by the SQL suite.
+- Resend has not been run against a real account (api.resend.com is not reachable from the test environment);
+  the adapter is unit-tested with a mocked API.
+- Monthly order limits and storage are measured (orders only) but not enforced; `storage_bytes` is not measured.
+- POS and QR checkout still show the coupon box on plans without loyalty (the code is refused with a clear message).
+- Plan changes are made by platform staff; there is no self-serve upgrade/downgrade.
 
 ## Phase 10: AI assistant, hardening, scale
 
@@ -337,6 +379,7 @@ redirect with "denied". QR menu renders the new layout; 0 browser errors.
 - One Supabase Auth per data plane. The same email on two tenants in one pool is the same
   auth user (with separate memberships) and therefore the same password.
 - Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
+- Subscription payments are recorded by hand (no gateway yet).
 - Product photo upload has not been run against real Supabase Storage or a real Cloudinary account.
 - Direct UPI payments are verified by staff, not by software. There is no payment gateway yet.
 - Plan downgrades do not remove existing rows above the new limit; they only block new ones.

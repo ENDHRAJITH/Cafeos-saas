@@ -132,4 +132,152 @@ select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-0000000
 select tst.expect_error($$select public.cp_get_secret(gen_random_uuid())$$, '42501', 'even super admins cannot read secrets via the API');
 rollback;
 
+-- -----------------------------------------------------------------------------
+-- Phase 9: billing, invoices, email outbox
+-- -----------------------------------------------------------------------------
+create function tst.eq(p_actual text, p_expected text, p_label text) returns void language plpgsql as $$
+begin
+  if p_actual is distinct from p_expected then raise exception 'FAIL  %: expected % got %', p_label, p_expected, p_actual; end if;
+  raise warning 'PASS  %', p_label;
+end $$;
+create function tst.eq(p_actual boolean, p_expected boolean, p_label text) returns void language plpgsql as $$
+begin
+  if p_actual is distinct from p_expected then raise exception 'FAIL  %: expected % got %', p_label, p_expected, p_actual; end if;
+  raise warning 'PASS  %', p_label;
+end $$;
+create function tst.expect_hint(p_sql text, p_hint text, p_label text) returns void language plpgsql as $$
+declare v_hint text;
+begin
+  begin execute p_sql;
+  exception when others then
+    get stacked diagnostics v_hint = pg_exception_hint;
+    if v_hint = p_hint then raise warning 'PASS  %', p_label; return; end if;
+    raise exception 'FAIL  %: expected hint % but got % (%)', p_label, p_hint, v_hint, sqlerrm;
+  end;
+  raise exception 'FAIL  %: expected hint % but statement succeeded', p_label, p_hint;
+end $$;
+create table tst.t0 as select now() as t;   -- the suite's "now"
+create function tst.at(p_days numeric) returns timestamptz language sql as $$ select t + make_interval(secs => p_days * 86400) from tst.t0 $$;
+create function tst.sub_b() returns public.tenant_subscriptions language sql as $$
+  select * from public.tenant_subscriptions where tenant_id = '7e000000-0000-0000-0000-000000000002' order by created_at desc limit 1 $$;
+grant execute on all functions in schema tst to authenticated, anon;
+
+update public.platform_settings set tax_bps = 1800, seller_name = 'CafeOS Test', payment_instructions = 'UPI: cafeos@bank';
+insert into public.tenants (id, slug, display_name, owner_name, owner_email, requested_plan_id)
+select '7e000000-0000-0000-0000-000000000002', 'cafe-b', 'Cafe B', 'Owner B', 'b@example.test', id
+from public.subscription_plans where code = 'professional';
+insert into public.tenant_subscriptions (tenant_id, plan_id, status, billing_cycle, price_minor, currency, trial_ends_at, current_period_start, current_period_end)
+select '7e000000-0000-0000-0000-000000000002', id, 'trialing', 'monthly', 100000, 'INR', tst.at(14), tst.at(0), tst.at(14)
+from public.subscription_plans where code = 'professional';
+
+do $$
+declare r jsonb; i public.platform_invoices;
+begin
+  r := public.cp_run_billing(tst.at(1));
+  perform tst.eq((r->>'invoices_issued')::int, 0, 'billing: nothing to do during the trial');
+  perform tst.eq((tst.sub_b()).status::text, 'trialing', 'billing: still trialing');
+
+  r := public.cp_run_billing(tst.at(15));
+  perform tst.eq((r->>'trials_ended')::int, 2, 'billing: both trials ended');
+  perform tst.eq((r->>'invoices_issued')::int, 1, 'billing: only the paid plan is invoiced (free plan is not)');
+  perform tst.eq((tst.sub_b()).status::text, 'active', 'billing: subscription active after the trial');
+  perform tst.eq((tst.sub_b()).current_period_start = tst.at(14), true, 'billing: first period starts when the trial ended');
+  select * into i from public.platform_invoices where tenant_id = '7e000000-0000-0000-0000-000000000002';
+  perform tst.eq(i.subtotal_minor, 100000, 'invoice: price from the subscription snapshot');
+  perform tst.eq(i.tax_minor, 18000, 'invoice: tax from platform settings (18%)');
+  perform tst.eq(i.total_minor, 118000, 'invoice: total = subtotal + tax');
+  perform tst.eq(i.number ~ '^INV-[0-9]{6}-0001$', true, 'invoice: numbered per month');
+  perform tst.eq(i.due_at = tst.at(21), true, 'invoice: due after the configured days');
+  perform tst.eq((select count(*) from public.email_outbox where kind = 'invoice_issued' and recipient = 'b@example.test'), 1, 'email: invoice queued for the owner');
+
+  r := public.cp_run_billing(tst.at(15));
+  perform tst.eq((select count(*) from public.platform_invoices), 1, 'billing: re-running issues nothing twice');
+
+  r := public.cp_run_billing(tst.at(22));
+  perform tst.eq((r->>'overdue')::int, 1, 'billing: unpaid after the due date is overdue');
+  perform tst.eq((tst.sub_b()).status::text, 'past_due', 'billing: subscription past due (grace period)');
+  perform tst.eq((tst.sub_b()).grace_ends_at = tst.at(28), true, 'billing: grace = plan grace days after the due date');
+  perform tst.eq((tst.sub_b()).needs_sync, false, 'billing: grace keeps the service on');
+  perform tst.eq((select count(*) from public.email_outbox where kind = 'payment_overdue'), 1, 'email: overdue reminder queued');
+
+  r := public.cp_run_billing(tst.at(29));
+  perform tst.eq((r->>'limited')::int, 1, 'billing: grace over → service limited');
+  perform tst.eq((tst.sub_b()).status::text, 'suspended', 'billing: subscription limited');
+  perform tst.eq((tst.sub_b()).needs_sync, true, 'billing: data plane must be told (read-only)');
+  r := public.cp_run_billing(tst.at(29));
+  perform tst.eq((select count(*) from public.email_outbox where kind = 'service_limited'), 1, 'email: one "service limited" email per day');
+end $$;
+
+-- Manual payment
+select tst.expect_hint($$select public.cp_mark_invoice_paid((select id from public.platform_invoices limit 1), 'upi', 'UTR123',
+  '90000000-0000-0000-0000-000000000001', now() + interval '3 days')$$, 'bad_date', 'payment date can''t be in the future');
+do $$
+declare r jsonb;
+begin
+  update public.tenant_subscriptions set needs_sync = false where tenant_id = '7e000000-0000-0000-0000-000000000002';
+  r := public.cp_mark_invoice_paid((select id from public.platform_invoices limit 1), 'upi', ' UTR123 ', '90000000-0000-0000-0000-000000000001');
+  perform tst.eq((r->>'restored')::boolean, true, 'paid: limited subscription restored');
+  perform tst.eq((tst.sub_b()).status::text, 'active', 'paid: subscription active again');
+  perform tst.eq((tst.sub_b()).needs_sync, true, 'paid: data plane must be re-enabled');
+  perform tst.eq((select payment_reference from public.platform_invoices limit 1), 'UTR123', 'paid: reference stored (trimmed)');
+  perform tst.eq((select count(*) from public.email_outbox where kind = 'payment_received'), 1, 'email: receipt queued');
+end $$;
+select tst.expect_hint($$select public.cp_mark_invoice_paid((select id from public.platform_invoices limit 1), 'upi', 'x',
+  '90000000-0000-0000-0000-000000000001')$$, 'invoice_not_open', 'an invoice can''t be paid twice');
+select tst.expect_error($$update public.platform_invoices set status = 'paid', paid_at = null$$, '23514', 'paid invoices need a payment date and method');
+
+-- Renewal, void
+do $$
+declare r jsonb; v_id uuid;
+begin
+  r := public.cp_run_billing((tst.sub_b()).current_period_end + interval '1 hour');
+  perform tst.eq((r->>'renewed')::int, 2, 'renewal: both periods rolled (free and paid)');
+  perform tst.eq((select count(*) from public.platform_invoices where status = 'open'), 1, 'renewal: next invoice issued');
+  perform tst.eq((select number from public.platform_invoices where status = 'open') ~ '-000[12]$', true, 'renewal: numbering continues');
+  select id into v_id from public.platform_invoices where status = 'open';
+  r := public.cp_run_billing((select due_at from public.platform_invoices where id = v_id) + interval '1 day');
+  perform tst.eq((tst.sub_b()).status::text, 'past_due', 'renewal: unpaid renewal goes past due');
+  r := public.cp_void_invoice(v_id, 'Goodwill credit', '90000000-0000-0000-0000-000000000001');
+  perform tst.eq((tst.sub_b()).status::text, 'active', 'void: nothing overdue any more → active');
+end $$;
+select tst.expect_hint($$select public.cp_void_invoice((select id from public.platform_invoices where status = 'paid' limit 1), 'x',
+  '90000000-0000-0000-0000-000000000001')$$, 'invoice_not_open', 'a paid invoice can''t be voided');
+
+-- Plan change
+do $$ begin
+  perform public.cp_change_plan('7e000000-0000-0000-0000-000000000002', (select id from public.subscription_plans where code = 'enterprise'), 'annual');
+  perform tst.eq((select code from public.subscription_plans where id = (tst.sub_b()).plan_id), 'enterprise', 'plan change: new plan');
+  perform tst.eq((tst.sub_b()).billing_cycle, 'annual', 'plan change: new cycle');
+  perform tst.eq((tst.sub_b()).price_minor, (select price_annual_minor from public.subscription_plans where code = 'enterprise'), 'plan change: price snapshot from the plan');
+end $$;
+update public.subscription_plans set is_active = false where code = 'starter';
+select tst.expect_hint($$select public.cp_change_plan('7e000000-0000-0000-0000-000000000002', (select id from public.subscription_plans where code = 'starter'), 'monthly')$$,
+  'plan_inactive', 'plan change: inactive plans can''t be chosen');
+update public.subscription_plans set is_active = true where code = 'starter';
+
+-- Email worker
+do $$ begin
+  perform tst.eq((select count(*) from public.cp_claim_emails(100)), (select count(*) from public.email_outbox where status = 'queued'), 'email worker claims every due email');
+  perform tst.eq((select count(*) from public.cp_claim_emails(100)), 0, 'claimed emails are leased, not handed out twice');
+end $$;
+
+-- Access
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"90000000-0000-0000-0000-000000000002"}', true);
+select tst.expect_error($$select public.cp_run_billing(now())$$, '42501', 'platform users cannot run billing directly');
+select tst.expect_error($$select public.cp_mark_invoice_paid(gen_random_uuid(), 'upi', 'x', null)$$, '42501', 'platform users cannot mark invoices paid via the API');
+do $$ declare n int; begin
+  update public.platform_settings set tax_bps = 0;
+  get diagnostics n = row_count;
+  perform tst.eq(n, 0, 'support staff cannot change billing settings');
+  perform tst.eq((select count(*) from public.platform_invoices) > 0, true, 'support staff can read invoices');
+end $$;
+rollback;
+begin;
+set local role anon;
+select tst.expect_error($$select count(*) from public.platform_invoices$$, '42501', 'anon cannot read invoices');
+select tst.expect_error($$select count(*) from public.email_outbox$$, '42501', 'anon cannot read the email outbox');
+rollback;
+
 \echo 'control plane suite: OK'

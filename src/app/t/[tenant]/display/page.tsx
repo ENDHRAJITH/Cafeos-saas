@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { requireStaff } from "@/lib/auth/tenant";
+import { requireFeature, requireStaff } from "@/lib/auth/tenant";
 import { requestTime } from "@/lib/utils";
 import { loadBranchScope } from "../(app)/tables/data";
 
@@ -26,6 +26,7 @@ async function Display({ params, searchParams }: Pick<PageProps<"/t/[tenant]/dis
   const { tenant: slug } = await params;
   const sp = await searchParams;
   const ctx = await requireStaff(slug, "kitchen.view");
+  requireFeature(ctx, slug, "kitchen_display");
   const { branch } = await loadBranchScope(ctx, sp.b);
   const now = requestTime();
   const { data } = branch

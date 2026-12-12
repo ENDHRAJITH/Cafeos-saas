@@ -1,6 +1,16 @@
 {
   "crons": [
-    { "path": "/api/cron/provisioning", "schedule": "*/5 * * * *" },
-    { "path": "/api/cron/notifications", "schedule": "* * * * *" }
+    {
+      "path": "/api/cron/provisioning",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/notifications",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/billing",
+      "schedule": "17 1 * * *"
+    }
   ]
 }

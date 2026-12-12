@@ -45,6 +45,9 @@ export async function resolveQr(slug: string, token: string): Promise<QrResoluti
   if (!tenant) return { kind: "invalid" };
   if (!isTenantOperational(tenant) || !tenant.dataPlane) return { kind: "closed", name: tenant.displayName };
   const db = await dataPlaneAdmin(tenant.dataPlane);
+  // The plan must include QR ordering (the database refuses QR orders otherwise too).
+  const { data: plan } = await db.from("tenants").select("features").eq("id", tenant.id).maybeSingle<{ features: string[] }>();
+  if (!plan?.features.includes("qr_ordering")) return { kind: "closed", name: tenant.displayName };
   const { data: qr } = await db.from("qr_codes")
     .select("id, kind, branch_id, table_id, branches ( name, timezone, is_active, deleted_at ), restaurant_tables ( label, is_active )")
     .eq("tenant_id", tenant.id).eq("token", token).eq("is_active", true).maybeSingle<QrRow>();

@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ActionButton } from "@/components/action-button";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { requireStaff } from "@/lib/auth/tenant";
+import { requireFeature, requireStaff } from "@/lib/auth/tenant";
 import { cn, requestTime } from "@/lib/utils";
 import { isKitchenStatus, itemsForStation, KITCHEN_NEXT, ticketAge, type KitchenStatus, type TicketItem } from "@/domain/kitchen/tickets";
 import { loadBranchScope } from "../tables/data";
@@ -33,6 +33,7 @@ async function Kitchen({ params, searchParams }: Pick<PageProps<"/t/[tenant]/kit
   const { tenant: slug } = await params;
   const sp = await searchParams;
   const ctx = await requireStaff(slug, "kitchen.view");
+  requireFeature(ctx, slug, "kitchen_display");
   const { branches, branch } = await loadBranchScope(ctx, sp.b);
   if (!branch) return <Card><EmptyState icon={ChefHat} title="No active branch" description="Kitchen tickets belong to a branch." /></Card>;
 

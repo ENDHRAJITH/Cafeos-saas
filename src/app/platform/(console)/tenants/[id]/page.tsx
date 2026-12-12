@@ -7,7 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Alert } from "@/components/ui/alert";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { JobStatusBadge, SubscriptionStatusBadge, TenantStatusBadge } from "@/components/status";
+import { InvoiceStatusBadge, JobStatusBadge, SubscriptionStatusBadge, TenantStatusBadge } from "@/components/status";
+import { FormShell, SelectField } from "@/components/form-kit";
+import { changeTenantPlan } from "../../billing/actions";
 import { ActionButton } from "@/components/action-button";
 import { ReasonForm } from "@/components/reason-form";
 import { requirePlatformUser } from "@/lib/auth/platform";
@@ -49,6 +51,13 @@ async function Detail({ params }: { params: PageProps<"/platform/tenants/[id]">[
       .eq("tenant_id", id).order("created_at", { ascending: false }).limit(3),
     db.from("tenant_domains").select("hostname, kind, is_primary, verification_status").eq("tenant_id", id),
   ]);
+  const [{ data: invoices }, { data: usage }, { data: plans }] = await Promise.all([
+    db.from("platform_invoices").select("id, number, status, total_minor, currency, due_at, paid_at").eq("tenant_id", id).order("created_at", { ascending: false }).limit(24),
+    db.from("usage_snapshots").select("period, orders_count, staff_count, branches_count, products_count, whatsapp_messages, captured_at").eq("tenant_id", id).order("period", { ascending: false }).limit(6),
+    db.from("subscription_plans").select("id, name, price_monthly_minor, price_annual_minor, currency").eq("is_active", true).order("sort_order"),
+  ]);
+  const canBill = user.role === "super_admin" || user.role === "billing";
+  const liveSub = subs?.find((s) => ["trialing", "active", "past_due", "grace"].includes(s.status));
   if (!t) notFound();
   const canAdmin = user.role === "super_admin" || user.role === "platform_admin";
   const plan = t.subscription_plans as { name: string; code: string; infrastructure_model: InfrastructureModel } | null;
@@ -128,7 +137,48 @@ async function Detail({ params }: { params: PageProps<"/platform/tenants/[id]">[
             ))}</TBody>
           </Table>
         ) : <CardContent className="text-sm text-ink-500">No subscription yet. One is created during provisioning.</CardContent>}
+        {canBill && liveSub && (
+          <CardContent className="border-t border-ink-100 pt-4">
+            <FormShell inline action={changeTenantPlan.bind(null, t.id)} submitLabel="Change plan">
+              <SelectField name="planId" label="Plan" defaultValue={null} placeholder="Choose…" options={(plans ?? []).map((p) => ({
+                value: p.id, label: `${p.name} (${p.price_monthly_minor != null ? formatMoney(p.price_monthly_minor, p.currency) + "/mo" : "—"}${p.price_annual_minor != null ? ", " + formatMoney(p.price_annual_minor, p.currency) + "/yr" : ""})`,
+              }))} />
+              <SelectField name="cycle" label="Billing" defaultValue={liveSub.billing_cycle} options={[{ value: "monthly", label: "Monthly" }, { value: "annual", label: "Annual" }]} />
+            </FormShell>
+          </CardContent>
+        )}
       </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Invoices</CardTitle></CardHeader>
+          {invoices?.length ? (
+            <Table>
+              <THead><TR><TH>Invoice</TH><TH>Status</TH><TH className="text-right">Total</TH><TH>Due</TH></TR></THead>
+              <TBody>{invoices.map((i) => (
+                <TR key={i.id}>
+                  <TD><Link className="font-medium hover:underline" href={`/platform/billing/${i.id}`}>{i.number}</Link></TD>
+                  <TD><InvoiceStatusBadge status={i.status} /></TD>
+                  <TD className="text-right tabular-nums">{formatMoney(i.total_minor, i.currency)}</TD>
+                  <TD>{i.due_at ? formatDateTime(i.due_at) : "—"}</TD>
+                </TR>
+              ))}</TBody>
+            </Table>
+          ) : <CardContent className="text-sm text-ink-500">No invoices yet.</CardContent>}
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Usage</CardTitle><CardDescription>Counted daily from the business&apos;s database (counts only, no business data)</CardDescription></CardHeader>
+          {usage?.length ? (
+            <Table>
+              <THead><TR><TH>Month</TH><TH className="text-right">Orders</TH><TH className="text-right">Staff</TH><TH className="text-right">Branches</TH><TH className="text-right">Items</TH><TH className="text-right">WhatsApp</TH></TR></THead>
+              <TBody>{usage.map((u) => (
+                <TR key={u.period}><TD>{u.period.slice(0, 7)}</TD><TD className="text-right tabular-nums">{u.orders_count}</TD><TD className="text-right tabular-nums">{u.staff_count}</TD>
+                  <TD className="text-right tabular-nums">{u.branches_count}</TD><TD className="text-right tabular-nums">{u.products_count}</TD><TD className="text-right tabular-nums">{u.whatsapp_messages}</TD></TR>
+              ))}</TBody>
+            </Table>
+          ) : <CardContent className="text-sm text-ink-500">No usage recorded yet. The daily billing run records it.</CardContent>}
+        </Card>
+      </div>
 
       {jobs?.map((j) => (
         <Card key={j.id}>

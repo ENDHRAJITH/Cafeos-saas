@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxGroupField, FormShell, SelectField, TextareaField, TextField } from "@/components/form-kit";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { requireStaff } from "@/lib/auth/tenant";
+import { requireFeature, requireStaff } from "@/lib/auth/tenant";
 import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
 import { formatDateTime } from "@/lib/utils";
 import { canStoreSecrets, GATEWAY_KEY_NAME, loadWhatsAppSettings, secretHint } from "@/lib/whatsapp/config";
@@ -31,6 +31,7 @@ const SKIP_LABEL: Record<string, string> = { no_consent: "Customer didn't agree"
 async function WhatsApp({ params }: { params: PageProps<"/t/[tenant]/settings/whatsapp">["params"] }) {
   const { tenant: slug } = await params;
   const ctx = await requireStaff(slug, "integrations.manage");
+  requireFeature(ctx, slug, "whatsapp");
   if (!ctx.tenant.dataPlane) return <Alert tone="danger">WhatsApp settings are unavailable right now.</Alert>;
   const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
   const [s, hint, logs] = await Promise.all([

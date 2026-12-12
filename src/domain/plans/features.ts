@@ -47,3 +47,21 @@ export const INFRASTRUCTURE_LABEL: Record<InfrastructureModel, string> = {
   dedicated_db: "Shared application + dedicated database",
   dedicated_deployment: "Dedicated deployment + dedicated database",
 };
+
+/**
+ * The plan feature a permission belongs to. Mirrors app.permission_feature in
+ * the tenant database (which enforces it); kitchen and order permissions are
+ * never gated so orders always flow. null = not gated.
+ */
+export function permissionFeature(permission: string): FeatureKey | null {
+  if (permission.startsWith("pos.") || permission === "discounts.apply") return "pos";
+  if (permission.startsWith("inventory.")) return "inventory";
+  if (permission === "recipes.manage") return "recipes";
+  if (permission.startsWith("suppliers.") || permission.startsWith("purchases.")) return "suppliers";
+  if (permission.startsWith("expenses.")) return "expenses";
+  if (permission.startsWith("customers.") || permission === "feedback.view") return "crm";
+  if (permission === "loyalty.manage") return "loyalty";
+  if (permission.startsWith("notifications.")) return "whatsapp";
+  if (permission.startsWith("reports.")) return "basic_reports";
+  return null;
+}

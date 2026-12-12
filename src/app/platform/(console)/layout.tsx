@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Activity, CreditCard, LayoutDashboard, LogOut, ScrollText, Server, Store } from "lucide-react";
+import { Activity, CreditCard, LayoutDashboard, LogOut, ReceiptText, ScrollText, Server, Store } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { NavLink } from "@/components/shell/nav-link";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +18,7 @@ export default function PlatformConsoleLayout({ children }: LayoutProps<"/platfo
           <NavLink href="/platform" exact><LayoutDashboard />Overview</NavLink>
           <NavLink href="/platform/tenants"><Store />Tenants</NavLink>
           <NavLink href="/platform/plans"><CreditCard />Plans</NavLink>
+          <NavLink href="/platform/billing"><ReceiptText />Billing</NavLink>
           <NavLink href="/platform/infrastructure"><Server />Infrastructure</NavLink>
           <NavLink href="/platform/audit"><ScrollText />Audit log</NavLink>
         </nav>
@@ -26,7 +27,7 @@ export default function PlatformConsoleLayout({ children }: LayoutProps<"/platfo
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-ink-100 bg-white px-4 md:px-8">
           <nav className="flex gap-3 text-sm md:hidden" aria-label="Platform (mobile)">
-            <Link href="/platform">Overview</Link><Link href="/platform/tenants">Tenants</Link><Link href="/platform/plans">Plans</Link><Link href="/platform/infrastructure">Infra</Link>
+            <Link href="/platform">Overview</Link><Link href="/platform/tenants">Tenants</Link><Link href="/platform/plans">Plans</Link><Link href="/platform/billing">Billing</Link><Link href="/platform/infrastructure">Infra</Link>
           </nav>
           <div className="ml-auto">
             <Suspense fallback={<Skeleton className="h-8 w-40" />}><UserMenu /></Suspense>

@@ -19,7 +19,8 @@ See `.env.example`.
 | `SUPABASE_DEFAULT_REGION` | no (`ap-south-1`) | Region for new dedicated projects |
 | `SUPABASE_DB_PLAN` | no | Optional instance size |
 | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_GIT_REPO` | Enterprise | Token scoped to the team; repo `owner/name` connected to Vercel |
-| `RESEND_API_KEY`, `EMAIL_FROM` | not used yet | Platform email (Phase 9). Auth emails are sent by Supabase today |
+| `RESEND_API_KEY`, `EMAIL_FROM` | for billing emails | Resend API key (server only) and a sender on a domain verified in Resend, e.g. `CafeOS Billing <billing@cafeos.com>`. Without them billing emails are marked skipped. Auth emails are still sent by Supabase |
+| `RESEND_API_BASE`, `RESEND_ALLOW_TEST_API` | no | **Testing only**: point email at a local stub. Ignored in production unless `RESEND_ALLOW_TEST_API=true`; never set them in production |
 | `DEDICATED_TENANT_*`, `DEDICATED_DATA_PLANE_*` | Enterprise deployments only | Set by the provisioner on the tenant's own Vercel project. Turns on dedicated mode |
 
 If provider variables are missing, a Professional/Enterprise job stops at its first provider

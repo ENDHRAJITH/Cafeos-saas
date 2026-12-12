@@ -44,10 +44,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('a0000000-0000-0000-0000-000000000004', 'manager@cafe-a.test', '{}'),
   ('b0000000-0000-0000-0000-000000000001', 'owner@cafe-b.test',   '{}');
 
-select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000a', 'cafe-a', 'Cafe A', 'starter', '{qr_ordering,inventory}');
-select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000b', 'cafe-b', 'Cafe B', 'starter', '{qr_ordering}');
+select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000a', 'cafe-a', 'Cafe A', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch,advanced_permissions}');
+select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000b', 'cafe-b', 'Cafe B', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch,advanced_permissions}');
 -- idempotent retry
-select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000a', 'cafe-a', 'Cafe A', 'starter', '{qr_ordering,inventory}');
+select public.bootstrap_tenant('00000000-0000-0000-0000-00000000000a', 'cafe-a', 'Cafe A', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch,advanced_permissions}');
 
 select public.attach_tenant_owner('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000001', 'Owner A');
 select public.attach_tenant_owner('00000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-000000000001', 'Owner B');
@@ -366,7 +366,7 @@ do $$ begin
 end $$;
 
 \echo '-- audit trail'
-select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{}', '{}');
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
 begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004"}', true);
@@ -385,7 +385,7 @@ end $$;
 -- Phase 2: limits, escalation guards, PINs, invites, atomic helpers
 -- =============================================================================
 \echo '-- phase 2 fixtures'
-select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}', '{}');
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
 insert into auth.users (id, email) values
   ('a0000000-0000-0000-0000-000000000005', 'admin@cafe-a.test'),
   ('a0000000-0000-0000-0000-000000000006', 'lead@cafe-a.test'),
@@ -511,7 +511,7 @@ do $$ begin
 end $$;
 
 \echo '-- plan limits'
-select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}',
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}',
                                 '{"tables": 1, "branches": 2, "staff": 8, "products": null}');
 begin;
 set local role authenticated;
@@ -531,7 +531,7 @@ commit;
 do $$ begin
   perform tst.eq((select count(*) from public.products where name = 'Fries'), 1, 'null limit = unlimited');
 end $$;
-select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{menu,tables,staff_management}', '{}');
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
 
 \echo '-- atomic helpers'
 begin;
@@ -1443,5 +1443,133 @@ do $$ begin
   perform tst.eq(tst.stock('f000000a-0000-0000-0000-000000000003'), 11.5, 'second delivery added');
   perform tst.eq((select last_cost_minor from public.ingredients where id = 'f000000a-0000-0000-0000-000000000002'), 20000, 'direct purchase: ₹0.20 per ml = ₹200 per litre');
 end $$;
+
+-- -----------------------------------------------------------------------------
+-- Phase 9: reports and plan features
+-- -----------------------------------------------------------------------------
+\echo '-- reports'
+create table tst.rep (k text primary key, v jsonb);
+grant all on tst.rep to authenticated;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+insert into tst.rep values
+  ('sales',  public.report('00000000-0000-0000-0000-00000000000a', 'sales',  null, current_date - 60, current_date + 1)),
+  ('items',  public.report('00000000-0000-0000-0000-00000000000a', 'items',  null, current_date - 60, current_date + 1)),
+  ('hours',  public.report('00000000-0000-0000-0000-00000000000a', 'hours',  null, current_date - 60, current_date + 1)),
+  ('staff',  public.report('00000000-0000-0000-0000-00000000000a', 'staff',  null, current_date - 60, current_date + 1)),
+  ('profit', public.report('00000000-0000-0000-0000-00000000000a', 'profit', null, current_date - 60, current_date + 1)),
+  ('main',   public.report('00000000-0000-0000-0000-00000000000a', 'sales',  tst.main_branch(), current_date - 60, current_date + 1));
+select tst.expect_hint($q$select public.report('00000000-0000-0000-0000-00000000000a', 'sales', null, current_date, current_date - 1)$q$,
+  'bad_range', 'report: end before start is refused');
+select tst.expect_hint($q$select public.report('00000000-0000-0000-0000-00000000000a', 'sales', null, current_date - 400, current_date)$q$,
+  'range_too_long', 'report: more than a year is refused');
+select tst.expect_hint($q$select public.report('00000000-0000-0000-0000-00000000000a', 'nope', null, current_date, current_date)$q$,
+  'bad_kind', 'report: unknown kind is refused');
+commit;
+do $$
+declare s jsonb := (select v from tst.rep where k = 'sales'); i jsonb := (select v from tst.rep where k = 'items');
+        h jsonb := (select v from tst.rep where k = 'hours'); st jsonb := (select v from tst.rep where k = 'staff');
+        pr jsonb := (select v from tst.rep where k = 'profit'); m jsonb := (select v from tst.rep where k = 'main');
+        v_orders int; v_total bigint; v_items bigint; v_food bigint;
+begin
+  select count(*), coalesce(sum(total_minor), 0) into v_orders, v_total from public.orders
+   where tenant_id = '00000000-0000-0000-0000-00000000000a' and status not in ('cancelled', 'refunded')
+     and business_date between current_date - 60 and current_date + 1;
+  perform tst.eq((v_orders > 0)::text, 'true', 'report fixtures: there are orders to report');
+  perform tst.eq((s->>'orders')::int, v_orders, 'sales report counts every non-cancelled order');
+  perform tst.eq((s->>'total_minor')::bigint, v_total, 'sales report total matches the orders');
+  perform tst.eq((s->>'net_minor')::bigint + (s->>'tax_minor')::bigint, v_total, 'net + tax = total');
+  perform tst.eq((select sum((d->>'total_minor')::bigint) from jsonb_array_elements(s->'by_day') d), v_total, 'daily totals add up');
+  perform tst.eq(jsonb_array_length(s->'by_day'), 62, 'one row per day in the range');
+  perform tst.eq((select sum((x.value->>'total_minor')::bigint) from jsonb_each(s->'by_source') x), v_total, 'by source adds up');
+  perform tst.eq((select coalesce(sum((x.value->>'amount_minor')::bigint), 0) from jsonb_each(s->'by_payment') x),
+    (select coalesce(sum(p.amount_minor - p.refunded_minor), 0) from public.payments p join public.orders o on o.id = p.order_id
+      where o.tenant_id = '00000000-0000-0000-0000-00000000000a' and o.status not in ('cancelled', 'refunded')
+        and o.business_date between current_date - 60 and current_date + 1 and p.status in ('captured', 'partially_refunded')),
+    'by payment method matches captured payments');
+  perform tst.eq((m->>'orders')::int, (select count(*) from public.orders where branch_id = tst.main_branch()
+     and status not in ('cancelled', 'refunded') and business_date between current_date - 60 and current_date + 1), 'branch filter');
+  select coalesce(sum(oi.line_total_minor), 0) into v_items from public.order_items oi join public.orders o on o.id = oi.order_id
+   where o.tenant_id = '00000000-0000-0000-0000-00000000000a' and o.status not in ('cancelled', 'refunded')
+     and o.business_date between current_date - 60 and current_date + 1 and oi.kitchen_status <> 'cancelled';
+  perform tst.eq((i->>'revenue_minor')::bigint, v_items, 'item revenue matches the bill lines');
+  perform tst.eq((select sum((x->>'revenue_minor')::bigint) from jsonb_array_elements(i->'categories') x), v_items, 'categories add up');
+  perform tst.eq((select sum((x->>'orders')::int) from jsonb_array_elements(h->'by_hour') x), v_orders, 'peak hours count every order');
+  perform tst.eq((select sum((x->>'orders')::int) from jsonb_array_elements(h->'cells') x), v_orders, 'heatmap counts every order');
+  perform tst.eq((select sum((x->>'pos_orders')::int) from jsonb_array_elements(st->'staff') x) + (st->>'qr_orders')::int,
+    (select count(*) from public.orders where tenant_id = '00000000-0000-0000-0000-00000000000a' and status not in ('cancelled', 'refunded')
+       and business_date between current_date - 60 and current_date + 1 and (source = 'qr' or (source = 'pos' and created_by is not null))),
+    'staff report: POS orders by cashier + QR orders');
+  perform tst.eq((select count(*) from jsonb_array_elements(st->'staff') x where x->>'name' = 'Cashier A'), 1, 'staff report names the cashier');
+  select coalesce(round(sum(-m.quantity * m.unit_cost_minor)), 0) into v_food from public.stock_movements m
+   where m.tenant_id = '00000000-0000-0000-0000-00000000000a' and m.movement_type in ('sale_deduction', 'sale_reversal')
+     and m.unit_cost_minor is not null and (m.created_at at time zone 'Asia/Kolkata')::date between current_date - 60 and current_date + 1;
+  perform tst.eq((pr->>'food_cost_minor')::bigint, v_food, 'profit: food cost from the stock ledger');
+  perform tst.eq((pr->>'net_sales_minor')::bigint, (s->>'net_minor')::bigint, 'profit: net sales = sales report net');
+  perform tst.eq((pr->>'uncosted_wastage')::bigint, (select count(*) from public.stock_movements where tenant_id = '00000000-0000-0000-0000-00000000000a' and movement_type = 'wastage' and unit_cost_minor is null and created_at::date between current_date - 60 and current_date + 1), 'profit: uncosted wastage counted');
+end $$;
+
+begin;
+select set_config('tst.branch_a', tst.main_branch()::text, true);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000002"}', true);
+select tst.expect_error($q$select public.report('00000000-0000-0000-0000-00000000000a', 'sales', null, current_date, current_date)$q$,
+  '42501', 'kitchen staff cannot see reports');
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.report('00000000-0000-0000-0000-00000000000a', 'sales', null, current_date, current_date)$q$,
+  '42501', 'another tenant''s owner cannot see reports');
+select tst.expect_error($q$select public.report('00000000-0000-0000-0000-00000000000b', 'sales', current_setting('tst.branch_a')::uuid, current_date, current_date)$q$,
+  '42501', 'cannot report on another tenant''s branch');
+commit;
+
+\echo '-- plan features'
+-- Starter-like plan: no inventory, CRM, loyalty, WhatsApp or advanced reports.
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports}', '{}');
+select set_config('tst.exp_cat', (select id::text from public.expense_categories where tenant_id = '00000000-0000-0000-0000-00000000000a' limit 1), false);
+do $$ begin
+  perform tst.eq((app.permission_feature('kitchen.update') is null)::text, 'true', 'kitchen permissions are never plan-gated');
+  perform tst.eq((app.permission_feature('orders.update_status') is null)::text, 'true', 'order permissions are never plan-gated');
+  perform tst.eq(app.permission_feature('inventory.manage'), 'inventory', 'inventory needs the inventory feature');
+end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+do $$ begin
+  perform tst.eq((select count(*) from public.ingredients), 0, 'owner without the inventory feature sees no ingredients');
+  perform tst.eq((select count(*) from public.customers), 0, 'owner without CRM sees no customers');
+  perform tst.eq((select count(*) from public.suppliers), 0, 'owner without purchasing sees no suppliers');
+  perform tst.eq(jsonb_typeof(public.report('00000000-0000-0000-0000-00000000000a', 'sales', null, current_date - 1, current_date)), 'object',
+                 'basic sales report still works');
+end $$;
+select tst.expect_error($q$select public.post_stock_adjustment('00000000-0000-0000-0000-00000000000a', tst.branch_a(), 'wastage', null,
+  '[{"ingredient_id":"f000000a-0000-0000-0000-000000000001","quantity":1}]')$q$, '42501', 'no stock changes without the inventory feature');
+select tst.expect_hint($q$select public.report('00000000-0000-0000-0000-00000000000a', 'items', null, current_date - 1, current_date)$q$,
+  'not_in_plan', 'advanced reports need the advanced_reports feature');
+select tst.expect_error($q$insert into public.expenses (tenant_id, category_id, amount_minor, expense_date)
+  values ('00000000-0000-0000-0000-00000000000a', current_setting('tst.exp_cat')::uuid, 100, current_date)$q$,
+  '42501', 'no expenses without the expenses feature');
+commit;
+begin;
+set local role service_role;
+do $$ declare q jsonb; begin
+  q := public.quote_promotions('00000000-0000-0000-0000-00000000000a', tst.main_branch(), 'pos', 30000, 'SAVE10', null);
+  perform tst.eq(q->>'code_problem', 'not_in_plan', 'codes don''t work without the loyalty feature');
+  perform tst.eq((q->'loyalty' is null or jsonb_typeof(q->'loyalty') = 'null')::text, 'true', 'points are off without the loyalty feature');
+  perform tst.eq(jsonb_array_length(q->'offers'), 0, 'no automatic offers without the loyalty feature');
+end $$;
+select tst.expect_hint($q$select public.create_pos_order_v2('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003', tst.main_branch(),
+  'p9-coupon-key-000000000001', tst.promo_order(2, 3000, null), tst.promo_items(2, 3000), '[]'::jsonb, tst.coupon('SAVE10'), 0)$q$,
+  'coupon_not_in_plan', 'a coupon can''t be applied at the POS without the loyalty feature');
+commit;
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{orders,menu,tables,basic_reports}', '{}');
+begin;
+set local role service_role;
+select tst.expect_hint($q$select public.create_qr_order_v2('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'p9-qr-key-00000000000001',
+  tst.qr_order(1), tst.qr_items(1), '{}'::jsonb, null)$q$, 'not_in_plan', 'QR ordering needs the qr_ordering feature');
+select tst.expect_error($q$select public.create_pos_order('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000003',
+  tst.main_branch(), 'p9-pos-key-000000000000001', tst.pos_order(1), tst.qr_items(1))$q$, '42501', 'POS billing needs the pos feature');
+commit;
+select public.sync_tenant_state('00000000-0000-0000-0000-00000000000a', 'active', 'starter', '{qr_ordering,pos,orders,menu,tables,basic_reports,kitchen_display,inventory,recipes,suppliers,expenses,crm,loyalty,whatsapp,advanced_reports,staff_management,multi_branch}', '{}');
 
 \echo 'tenant suite: OK'

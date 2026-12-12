@@ -71,7 +71,9 @@ export async function tenantAction(
     return out ?? { ok: true, message: "Saved." };
   } catch (err) {
     unstable_rethrow(err);
-    if (err instanceof AuthorizationError) return { ok: false, message: "You don't have permission to do that." };
+    if (err instanceof AuthorizationError) {
+      return { ok: false, message: err.message === "This feature is not included in your plan." ? err.message : "You don't have permission to do that." };
+    }
     if (err instanceof ActionError) return { ok: false, message: err.message, errors: err.errors };
     console.error(JSON.stringify({ level: "error", msg: "tenant action failed", error: String(err) }));
     return { ok: false, message: "Something went wrong. Please try again." };

@@ -127,6 +127,24 @@ No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the ser
   business's own folder. `CLOUDINARY_API_BASE` is ignored in production builds unless
   `CLOUDINARY_ALLOW_TEST_API=true` (testing only), so a bad env value can't send uploads elsewhere.
 
+## Plans, reports and billing (Phase 9)
+
+- Plan features are checked in `app.has_permission`, so RLS, every RPC and every server action refuse a module
+  the plan doesn't include, even if someone calls the API directly. Owners are not exempt.
+- `public.report()` re-checks `reports.view` (and `reports.financial` for profit), the plan, that the branch
+  belongs to the business and that the staff member can see it. Nothing in a report comes from the browser except
+  the date range and branch id, both validated.
+- CSV exports neutralise spreadsheet formulas (`=`, `+`, `-`, `@`, tab, CR at the start of a cell) and are sent
+  `no-store`.
+- Billing tables (`platform_settings`, `email_outbox`, invoices) are not readable by `anon` or tenant users; the
+  business billing page reads its own invoices server-side with the service role, always filtered by its own
+  tenant id after checking `settings.manage`.
+- Manual payments need super_admin or billing, a method, a reference and a date, and are audited
+  (`invoice.paid`, `invoice.voided`, `subscription.plan_changed`, `billing.settings_saved`). Voids need a reason.
+- Emails escape every value from the database (business name, invoice text). `RESEND_API_BASE` is ignored in
+  production unless `RESEND_ALLOW_TEST_API=true` (testing only).
+- The billing cron needs `CRON_SECRET`.
+
 ## Platform staff and tenant data
 
 Platform roles see platform data: tenants, plans, jobs and audit. They do **not** have

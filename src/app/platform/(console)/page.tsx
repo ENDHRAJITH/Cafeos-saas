@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { AlertTriangle, Clock, Rocket, Store } from "lucide-react";
+import { AlertTriangle, Clock, IndianRupee, ReceiptText, Rocket, Store, TrendingUp, UserPlus } from "lucide-react";
+import { formatMoney } from "@/domain/money";
+import { monthlyValue } from "@/domain/billing/billing";
+import { requestTime } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +38,16 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/platform">
     db.from("provisioning_jobs").select("id, status, current_step, last_error, attempts, max_attempts, updated_at, tenants ( id, display_name )")
       .order("updated_at", { ascending: false }).limit(8),
   ]);
+  const now = requestTime();
+  const month = `${new Date(now).toISOString().slice(0, 7)}-01`;
+  const [{ data: subs }, { data: open }, { count: signups }, { data: usage }] = await Promise.all([
+    db.from("tenant_subscriptions").select("status, billing_cycle, price_minor").in("status", ["active", "past_due", "grace"]),
+    db.from("platform_invoices").select("total_minor, due_at").eq("status", "open"),
+    db.from("tenants").select("id", { count: "exact", head: true }).gte("created_at", new Date(now - 30 * 86_400_000).toISOString()),
+    db.from("usage_snapshots").select("orders_count").eq("period", month),
+  ]);
+  const mrr = (subs ?? []).reduce((sum, x) => sum + monthlyValue(Number(x.price_minor), x.billing_cycle as "monthly" | "annual"), 0);
+  const overdue = (open ?? []).filter((i) => i.due_at && Date.parse(i.due_at) < now);
   const counts = (statusCounts.data ?? []).reduce<Record<string, number>>((acc, r) => ((acc[r.status] = (acc[r.status] ?? 0) + 1), acc), {});
   const failing = (jobs.data ?? []).filter((j) => j.status === "failed").length;
 
@@ -49,6 +62,13 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/platform">
         <StatCard label="Awaiting approval" value={counts.pending_approval ?? 0} icon={Clock} />
         <StatCard label="Provisioning" value={counts.provisioning ?? 0} icon={Rocket} />
         <StatCard label="Needs attention" value={(counts.provisioning_failed ?? 0) + failing} hint="Failed provisioning" icon={AlertTriangle} />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Monthly recurring revenue" value={formatMoney(mrr, "INR")} hint={`${(subs ?? []).length} paying subscriptions`} icon={IndianRupee} />
+        <StatCard label="Overdue invoices" value={overdue.length} hint={formatMoney(overdue.reduce((x, i) => x + Number(i.total_minor), 0), "INR")} icon={ReceiptText} />
+        <StatCard label="Sign-ups (30 days)" value={signups ?? 0} icon={UserPlus} />
+        <StatCard label="Orders this month" value={(usage ?? []).reduce((x, u) => x + u.orders_count, 0)} hint="All businesses, from the daily usage count" icon={TrendingUp} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">

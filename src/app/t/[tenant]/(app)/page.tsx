@@ -11,6 +11,11 @@ import type { Permission } from "@/domain/rbac/permissions";
 import { requireStaff, type StaffContext } from "@/lib/auth/tenant";
 import { formatMoney } from "@/domain/money";
 import { PERMISSIONS } from "@/domain/rbac/permissions";
+import { FEATURES, isFeatureKey } from "@/domain/plans/features";
+import { BarChart } from "@/components/charts/bar-chart";
+import { runReport, type SalesReport } from "@/lib/reports/server";
+import { localToday, presetRange } from "@/domain/reports/reports";
+import { requestTime } from "@/lib/utils";
 
 export default function TenantOverviewPage(props: PageProps<"/t/[tenant]">) {
   return <Suspense fallback={<PageSkeleton />}><Overview {...props} /></Suspense>;
@@ -46,6 +51,10 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
     ctx.can("menu.view") ? head("products").is("deleted_at", null) : none,
     ctx.can("tables.view") ? head("qr_codes").eq("is_active", true).eq("kind", "table") : none,
   ]);
+  const week = ctx.can("reports.view")
+    ? await runReport<SalesReport>(ctx, "sales", { range: { ...presetRange("7d", localToday(new Date(requestTime()), tz)), preset: "7d" }, branchId: null })
+    : null;
+  const upgrade = typeof sp.upgrade === "string" && isFeatureKey(sp.upgrade) ? FEATURES[sp.upgrade] : null;
 
   type Step = { label: string; done: boolean; href?: string; perm?: Permission; soon?: boolean };
   const checklist: Step[] = [
@@ -63,6 +72,12 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
     <div className="space-y-8">
       <PageHeader eyebrow={ctx.tenant.displayName} title={`Hello, ${ctx.displayName.split(" ")[0]}`} description="Here is how your business is set up today." />
       {typeof sp.denied === "string" && <Alert tone="warning">Your role does not include access to that page.</Alert>}
+      {upgrade && (
+        <Alert tone="info">
+          {upgrade} isn&apos;t included in your current plan.{" "}
+          {ctx.can("settings.manage") ? <Link className="underline" href={`/t/${slug}/settings/billing`}>See your plan</Link> : "Ask the owner about upgrading."}
+        </Alert>
+      )}
 
       {stats && (
         <div className="grid gap-4 sm:grid-cols-3">
@@ -70,6 +85,23 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
           <StatCard label="Orders today" value={stats.orders} icon={ReceiptText} />
           <StatCard label="Open orders" value={stats.open} hint="Confirmed → ready" icon={ReceiptText} />
         </div>
+      )}
+
+      {week?.ok && week.data.orders > 0 && (
+        <Card>
+          <CardHeader className="flex-row items-start justify-between gap-3">
+            <div><CardTitle>Last 7 days</CardTitle>
+              <CardDescription>{formatMoney(week.data.total_minor, profile?.currency ?? "INR")} from {week.data.orders} orders</CardDescription></div>
+            <Link href={`/t/${slug}/reports`} className="text-sm text-brand-700 hover:underline">Reports</Link>
+          </CardHeader>
+          <CardContent>
+            <BarChart title="Sales in the last 7 days" height={140} data={week.data.by_day.map((d) => ({
+              key: d.day,
+              label: new Intl.DateTimeFormat("en-IN", { weekday: "short", timeZone: "UTC" }).format(new Date(`${d.day}T00:00:00Z`)),
+              value: Number(d.total_minor), display: formatMoney(d.total_minor, profile?.currency ?? "INR"), detail: `${d.orders} orders`,
+            }))} />
+          </CardContent>
+        </Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">

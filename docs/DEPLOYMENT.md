@@ -46,6 +46,8 @@ automating it is not done yet (ROADMAP).
 3. `vercel.json` schedules `/api/cron/provisioning` every 5 minutes. Cron sub-hourly
    schedules need a Pro plan; on Hobby, use an external scheduler that sends
    `Authorization: Bearer $CRON_SECRET`.
+   `vercel.json` also runs `/api/cron/billing` once a day (01:17 UTC): billing run, plan sync to data planes,
+   billing emails and usage snapshots. It is safe to run more than once a day.
 4. Health checks:
    - `GET /api/health` is liveness.
    - `GET /api/health?deep=1` is readiness (checks the control-plane DB).

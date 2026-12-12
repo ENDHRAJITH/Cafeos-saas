@@ -84,6 +84,12 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
 `with check (app.can_write(tenant_id) and app.has_permission(tenant_id,'menu.manage'))`.
 `anon` has no table access at all; the public QR menu will be served through server code.
 
+### Plan features (Phase 9)
+
+`app.permission_feature(permission)` maps a permission to the plan feature it needs; `app.has_permission` requires
+both the role permission and that feature in `tenants.features`. `public.report(tenant, kind, branch, from, to)`
+returns sales / items / hours / staff / profit as JSON (see `docs/API.md`).
+
 ### Business rules enforced in the database
 
 - **Orders**
@@ -172,14 +178,26 @@ Policies combine them, for example `using (app.has_permission(tenant_id,'menu.vi
 | tenant_domains | Subdomain / custom domains, verification state |
 | tenant_infrastructure | Model, data plane, provider project refs |
 | tenant_deployments | Vercel project/deployment for Enterprise |
-| tenant_subscriptions | One live subscription per tenant |
-| platform_invoices, usage_snapshots | Billing (Phase 9) |
+| tenant_subscriptions | One live subscription per tenant; `needs_sync` / `last_synced_at` push plan and access changes to the data plane |
+| platform_invoices | Subscription invoices: number, period, subtotal/tax/total, due date, status (open / paid / void), plan + cycle snapshot, manual payment method/reference, who recorded it, void reason. One non-void invoice per subscription period |
+| usage_snapshots | Monthly usage per business (orders, staff, branches, products, WhatsApp messages), captured daily |
+| platform_settings | One row: seller details, invoice prefix, tax %, due days, payment instructions (super_admin / billing edit) |
+| email_outbox | Billing emails (deduped by key), leased by `cp_claim_emails`, sent through Resend with retries |
+| private.invoice_counters | Per-month invoice number sequence |
 | tenant_integrations | Integration metadata; secrets live in `private.secrets` |
 | private.secrets | AES-256-GCM ciphertexts, unique per (owner_type, owner_id, name), service role only |
 | provisioning_jobs, provisioning_job_events | Durable job engine + timeline |
 | support_access_grants | Time-boxed (≤ 24 h), reasoned support access |
 | platform_audit_logs | Append-only platform audit |
 | private.rate_limits | Fixed-window counters behind `cp_rate_limit_hit` |
+
+### Billing functions (service role only)
+
+- `cp_run_billing(now)`: trials, renewals, overdue → past_due + grace, grace over → suspended; queues emails.
+- `cp_mark_invoice_paid(invoice, method, reference, actor, paid_at)`, `cp_void_invoice(invoice, reason, actor)`:
+  restore a limited subscription when nothing is left unpaid.
+- `cp_change_plan(tenant, plan, cycle)`: new price snapshot from the plan, `needs_sync`.
+- `cp_claim_emails(limit)`: outbox lease.
 
 ## Running the SQL tests
 

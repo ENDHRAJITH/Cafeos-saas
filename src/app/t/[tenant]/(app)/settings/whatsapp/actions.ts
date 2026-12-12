@@ -28,6 +28,7 @@ export async function saveWhatsAppSettings(slug: string, _prev: FormState, fd: F
     gatewayUrl = checked.url;
   }
   return tenantAction(slug, "integrations.manage", async (ctx) => {
+    if (!ctx.hasFeature("whatsapp")) throw new ActionError("WhatsApp is not included in your plan.");
     if (!ctx.tenant.dataPlane) throw new ActionError("WhatsApp settings are unavailable right now.");
     const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
     if (v.apiKey !== "") {
@@ -58,6 +59,7 @@ export type ConnectState =
 async function withGateway(slug: string, fn: (ctx: StaffContext, cfg: evo.GatewayConfig, admin: Awaited<ReturnType<typeof dataPlaneAdmin>>) => Promise<ConnectState>): Promise<ConnectState> {
   try {
     const ctx = await assertStaff(slug, "integrations.manage");
+    if (!ctx.hasFeature("whatsapp")) return { ok: false, message: "WhatsApp is not included in your plan." };
     if (!ctx.tenant.dataPlane) return { ok: false, message: "WhatsApp settings are unavailable right now." };
     const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
     const s = await loadWhatsAppSettings(ctx.db, ctx.tenant.id);
@@ -128,6 +130,7 @@ export async function sendTestMessage(slug: string, _prev: FormState, fd: FormDa
 /** Removes the saved API key and turns automatic sending off. */
 export async function forgetGatewayKey(slug: string): Promise<FormState> {
   return tenantAction(slug, "integrations.manage", async (ctx) => {
+    if (!ctx.hasFeature("whatsapp")) throw new ActionError("WhatsApp is not included in your plan.");
     if (!ctx.tenant.dataPlane) throw new ActionError("WhatsApp settings are unavailable right now.");
     const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
     const s = await loadWhatsAppSettings(ctx.db, ctx.tenant.id);

@@ -8,6 +8,8 @@ validates input with zod (`src/lib/validation/`).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET, POST | `/api/cron/provisioning` | `Authorization: Bearer $CRON_SECRET` | Runs due provisioning jobs (≈50 s budget). 404 in dedicated mode |
+| GET, POST | `/api/cron/billing` | `Authorization: Bearer $CRON_SECRET` | Daily: billing run, plan sync, billing emails, usage snapshots. Skipped in dedicated mode |
+| GET | `/t/[tenant]/reports/export?kind=&preset=|from=&to=&branch=` | Staff session + `reports.view` (`reports.financial` for profit) | CSV download; 402 when the report isn't in the plan |
 | GET, POST | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` | WhatsApp worker: outbox → queue → send (≈50 s budget). Works in shared and dedicated mode |
 | GET | `/api/health` | none | Liveness: `{"status":"ok"}` |
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
@@ -24,6 +26,7 @@ validates input with zod (`src/lib/validation/`).
 | `platformSignIn`, `platformSignOut` | `app/platform/auth-actions.ts` | Rate-limited; requires an active `platform_users` row |
 | `approveTenant`, `rejectTenant`, `suspendTenant`, `reactivateTenant`, `retryProvisioning`, `runWorkerNow` | `app/platform/(console)/tenants/actions.ts` | super_admin / operations (per action) |
 | `savePlan` | `app/platform/(console)/plans/actions.ts` | super_admin / billing, and RLS |
+| `markInvoicePaid`, `voidInvoice`, `changeTenantPlan`, `saveBillingSettings`, `runBillingNow` | `app/platform/(console)/billing/actions.ts` | super_admin / billing; audited |
 | `registerSharedDataPlane`, `setDataPlaneStatus` | `app/platform/(console)/infrastructure/actions.ts` | super_admin / operations |
 | `tenantSignIn`, `tenantSignOut`, `requestPasswordReset`, `setPassword` | `app/t/[tenant]/auth-actions.ts` | Rate-limited; membership checked |
 | `saveBusinessProfile` | `app/t/[tenant]/(app)/settings/actions.ts` | `settings.manage`, and RLS |
@@ -94,6 +97,7 @@ staff context, checks the permission and maps database errors to safe messages.
 | `set_purchase_order_status(po, action, reason)` | authenticated | submit / approve (`purchases.approve`) / cancel (reason) / close |
 | `receive_goods(tenant, branch, supplier, po, notes, items)` | authenticated | `purchases.manage` + branch; batches, stock in, PO status; audited |
 | `set_inventory_settings(tenant, stage, allow_negative)` | authenticated | `inventory.manage` + `settings.manage` |
+| `report(tenant, kind, branch, from, to)` | authenticated | `reports.view` (+ `reports.financial` for `profit`); `basic_reports` for sales, `advanced_reports` for items/hours/staff/profit (hint `not_in_plan`); ≤ 366 days (`range_too_long`); branch must be the business's and visible to the caller |
 
 ## Control-plane RPCs
 
@@ -102,3 +106,8 @@ staff context, checks the permission and maps database errors to safe messages.
 | `claim_provisioning_job(worker, lease)` | service_role |
 | `cp_put_secret`, `cp_get_secret` | service_role |
 | `cp_rate_limit_hit(key, limit, window)` | service_role |
+| `cp_run_billing(now)` | service_role |
+| `cp_mark_invoice_paid(invoice, method, reference, actor, paid_at)` | service_role |
+| `cp_void_invoice(invoice, reason, actor)` | service_role |
+| `cp_change_plan(tenant, plan, cycle)` | service_role |
+| `cp_claim_emails(limit)` | service_role |

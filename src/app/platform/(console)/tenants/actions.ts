@@ -12,6 +12,7 @@ import { syncTenantToDataPlane } from "@/lib/tenancy/sync";
 import { invalidateTenantCache } from "@/lib/tenancy/resolve";
 import { fieldErrors, rejectSchema, suspendSchema, type FormState } from "@/lib/validation/tenant";
 import type { InfrastructureModel } from "@/domain/plans/features";
+import { dataPlaneStatusFor, type SubscriptionStatus } from "@/domain/billing/billing";
 
 const ADMINS = ["super_admin", "platform_admin"] as const;
 const id = z.uuid();
@@ -100,7 +101,10 @@ export async function reactivateTenant(tenantId: string): Promise<FormState> {
     .update({ status: "active", suspended_reason: null }).eq("id", tenantId).eq("status", "suspended").select("slug");
   if (!data?.length) return { ok: false, message: "Only suspended tenants can be reactivated." };
   try {
-    await syncTenantToDataPlane(tenantId, "active");
+    // Billing still applies: an unpaid (limited) subscription keeps the workspace read-only.
+    const { data: sub } = await controlPlaneAdmin().from("tenant_subscriptions").select("status").eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle<{ status: SubscriptionStatus }>();
+    await syncTenantToDataPlane(tenantId, dataPlaneStatusFor("active", sub?.status ?? null));
   } catch (err) {
     await controlPlaneAdmin().from("tenants").update({ status: "suspended", suspended_reason: "reactivation failed: data plane unreachable" }).eq("id", tenantId);
     return { ok: false, message: `Could not reach the tenant's database: ${String(err)}` };
