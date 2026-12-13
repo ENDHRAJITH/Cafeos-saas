@@ -15,6 +15,12 @@ const serverEnvSchema = z.object({
   CONTROL_PLANE_SUPABASE_URL: z.url().optional(),
   CONTROL_PLANE_SUPABASE_ANON_KEY: z.string().min(20).optional(),
   CONTROL_PLANE_SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
+  /**
+   * Postgres schema that holds the control-plane tables. "public" when the control plane has its
+   * own Supabase project (recommended). "control" when it shares a project with the shared pool
+   * (see docs/DEPLOYMENT.md, "One Supabase project"); that schema must be exposed in the Data API.
+   */
+  CONTROL_PLANE_DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/).default("public"),
 
   /** 32-byte key, base64. Encrypts data-plane keys and tenant integration credentials. */
   SECRETS_ENCRYPTION_KEY: z
@@ -87,6 +93,7 @@ export function controlPlaneEnv() {
     url: e.CONTROL_PLANE_SUPABASE_URL,
     anonKey: e.CONTROL_PLANE_SUPABASE_ANON_KEY,
     serviceRoleKey: e.CONTROL_PLANE_SUPABASE_SERVICE_ROLE_KEY,
+    schema: e.CONTROL_PLANE_DB_SCHEMA,
     secretsKey: e.SECRETS_ENCRYPTION_KEY,
     secretsKeyVersion: e.SECRETS_KEY_VERSION,
   };

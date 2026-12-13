@@ -21,6 +21,8 @@ export async function controlPlaneSession(): Promise<SupabaseClient> {
   await connection();
   const e = controlPlaneEnv();
   return createServerClient(e.url, e.anonKey, {
+    // Typed as "public" for the untyped client; at runtime this is the configured schema.
+    db: { schema: e.schema as "public" },
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (toSet) => {
@@ -40,6 +42,8 @@ export function controlPlaneAdmin(): SupabaseClient {
   if (adminClient) return adminClient;
   const e = controlPlaneEnv();
   adminClient = createClient(e.url, e.serviceRoleKey, {
+    // Typed as "public" for the untyped client; at runtime this is the configured schema.
+    db: { schema: e.schema as "public" },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   return adminClient;

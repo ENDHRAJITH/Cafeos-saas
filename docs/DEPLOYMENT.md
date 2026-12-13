@@ -40,6 +40,22 @@ Dedicated projects get migrations from the provisioner. **Their email templates 
 URLs still need the same settings as step 4.** The Management API supports this, but
 automating it is not done yet (ROADMAP).
 
+## 2b. One Supabase project (interim, free-plan limit)
+
+When only one Supabase project is available, the control plane and the shared pool can share it:
+
+1. Apply the control plane into its own schema: `node scripts/control-plane-in-schema.mjs control > cp.sql`,
+   then run `cp.sql`. The original migration files are unchanged.
+2. Apply `supabase/tenant/migrations/*.sql` in order (they use `public`).
+3. In **Project Settings → Data API → Exposed schemas**, add `control`.
+4. Set `CONTROL_PLANE_DB_SCHEMA=control` in Vercel. Use the same project URL and keys for the control
+   plane and for the pool registered in **Platform → Infrastructure**.
+
+Trade-offs: platform staff and cafe staff share one Auth user pool and one session cookie (each side
+still checks its own membership, and platform access still needs MFA), and one database outage takes
+both down. To split later: create a control-plane project, apply the normal control-plane migrations,
+copy the `control` rows over, and remove `CONTROL_PLANE_DB_SCHEMA`.
+
 ## 3. Vercel (shared deployment)
 
 1. Import the repo. Set the env vars from `docs/ENVIRONMENT.md` (Production + Preview).

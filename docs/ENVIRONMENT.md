@@ -9,6 +9,7 @@ See `.env.example`.
 | `APP_URL` | yes (prod) | Public base URL; used in auth email redirects |
 | `PLATFORM_ROOT_DOMAIN` | yes (prod) | e.g. `cafeos.com`. Tenants get `<slug>.cafeos.com` |
 | `CONTROL_PLANE_SUPABASE_URL` / `_ANON_KEY` / `_SERVICE_ROLE_KEY` | shared deployment | Control-plane project |
+| `CONTROL_PLANE_DB_SCHEMA` | optional | Schema holding the control-plane tables. Default `public`. Set `control` only when the control plane shares one Supabase project with the shared pool (DEPLOYMENT.md, "One Supabase project") |
 | `SECRETS_ENCRYPTION_KEY` | shared deployment; dedicated deployments that use the WhatsApp gateway | 32 bytes, base64 (`openssl rand -base64 32`). Encrypts data-plane keys and tenants' integration keys (WhatsApp gateway). **Losing it makes stored keys unrecoverable.** Keep it in a secret manager with backup. |
 | `SECRETS_KEY_VERSION` | no (1) | Version of the current key. Bump when rotating |
 | `SECRETS_PREVIOUS_KEYS` | only while rotating | Older keys still needed to decrypt, as `1:<base64>,2:<base64>`. See SECURITY.md → Secrets for the rotation steps; remove the old key after `/api/cron/maintenance` reports no failures |

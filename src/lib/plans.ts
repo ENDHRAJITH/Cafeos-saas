@@ -20,6 +20,7 @@ export async function getPublicPlans(): Promise<PublicPlan[] | null> {
   cacheLife("minutes");
   if (!isControlPlaneConfigured()) return null;
   const sb = createClient(process.env.CONTROL_PLANE_SUPABASE_URL!, process.env.CONTROL_PLANE_SUPABASE_ANON_KEY!, {
+    db: { schema: (process.env.CONTROL_PLANE_DB_SCHEMA || "public") as "public" },
     auth: { persistSession: false },
   });
   const { data, error } = await sb
