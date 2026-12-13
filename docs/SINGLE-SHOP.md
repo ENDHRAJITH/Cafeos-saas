@@ -1,5 +1,7 @@
 # Single-shop deployments (one business per install)
 
+PDF guides: [new client setup](CafeOS-Single-Shop-Setup.pdf), [database access and running locally](CafeOS-Database-Local-Setup.pdf).
+
 A single-shop install runs CafeOS for **one business** with any number of
 branches. There is no platform admin, no plans, no CafeOS billing and no sign-up
 page. Each client gets their own:
