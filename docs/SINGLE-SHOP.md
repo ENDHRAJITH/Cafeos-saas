@@ -87,6 +87,20 @@ You need Git, Node.js 20 or newer, and a clone of this repository with
 
 ### 4. Run the setup script
 
+**No computer setup? Use the SQL Editor instead** (picture: [supabase-sql-steps.png](supabase-sql-steps.png)):
+
+1. Supabase > SQL Editor > New query > paste all of `supabase/single-shop/1-install-or-update.sql` > Run.
+2. Authentication > Users > Add user > Create new user: the owner's email and a password, tick Auto Confirm User.
+3. Change the values at the top of `supabase/single-shop/2-create-shop.sql`, paste it in a new query, Run.
+   It shows `DEDICATED_TENANT_ID`, `_SLUG` and `_NAME` for step 5.
+4. For step 5, make `CRON_SECRET` and `SECRETS_ENCRYPTION_KEY` yourself: `openssl rand -base64 32`, once each.
+
+For updates, paste the new `1-install-or-update.sql` the same way: parts already installed are skipped.
+`npm run build:sql` regenerates both files from `supabase/tenant/migrations` (a unit test checks they are current).
+
+**Or, with the repository on your computer:**
+
+
 Create a file named `mocha-cafe.shop.env` in the repository folder. Git ignores
 `*.shop.env`. Never commit or share it:
 

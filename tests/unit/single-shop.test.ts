@@ -1,7 +1,10 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FEATURE_KEYS } from "@/domain/plans/features";
 import { SLUG_PATTERN as APP_SLUG_PATTERN, slugify as appSlugify } from "@/domain/tenancy/host";
 import { brandStyle, contrastWithWhite, isUsableBrandColor } from "@/lib/branding";
+import { OUT_DIR, buildBundles } from "../../scripts/build-sql-bundle.mjs";
 import { ALL_FEATURES, NO_LIMITS, SLUG_PATTERN, normalizeSupabaseUrl, slugify, vercelEnv } from "../../scripts/lib/shop.mjs";
 
 describe("setup-shop helpers", () => {
@@ -46,5 +49,13 @@ describe("brand colour", () => {
   it("only produces CSS for usable colours", () => {
     expect(brandStyle("#ffffff")).toBeUndefined();
     expect(brandStyle("#175636")).toMatchObject({ "--color-primary": "#175636" });
+  });
+});
+
+describe("copy-paste SQL files", () => {
+  it("are up to date with the migrations (run npm run build:sql)", async () => {
+    for (const [name, text] of Object.entries(await buildBundles())) {
+      expect(await readFile(path.join(OUT_DIR, name), "utf8"), name).toBe(text);
+    }
   });
 });

@@ -11,7 +11,8 @@
     "test:sql": "tests/sql/run.sh",
     "typecheck": "tsc --noEmit",
     "load-test": "node scripts/load-test.mjs",
-    "setup-shop": "node scripts/setup-shop.mjs"
+    "setup-shop": "node scripts/setup-shop.mjs",
+    "build:sql": "node scripts/build-sql-bundle.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
