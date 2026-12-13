@@ -1,0 +1,76 @@
+# Daily encrypted backups of every single-shop Supabase database.
+#
+# Put this file in a SEPARATE PRIVATE repository (not the CafeOS code repository:
+# anyone who can push workflows to a repository can read its secrets).
+# Setup: docs/SINGLE-SHOP.md, section "Daily backups".
+#
+# Repository secrets:
+#   SHOP_DB_URLS       one line per shop:  <name>=<Session pooler connection string>
+#   BACKUP_PASSPHRASE  a long random passphrase; keep a copy somewhere safe
+#
+# Each run uploads one encrypted file per shop as a workflow artifact, kept for
+# 30 days. Decrypt:  gpg --decrypt <file>.sql.gz.gpg > <file>.sql.gz
+name: Backup shops
+
+on:
+  schedule:
+    - cron: "23 21 * * *"   # 02:53 India time, every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Dump and encrypt
+        env:
+          SHOP_DB_URLS: ${{ secrets.SHOP_DB_URLS }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          [ -n "$SHOP_DB_URLS" ] && [ -n "$BACKUP_PASSPHRASE" ] || { echo "Set SHOP_DB_URLS and BACKUP_PASSPHRASE secrets"; exit 1; }
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          umask 077
+          mkdir -p out
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          failed=0
+          while IFS= read -r line; do
+            line="${line%$'\r'}"
+            [ -z "$line" ] && continue
+            name="${line%%=*}"; url="${line#*=}"
+            echo "::add-mask::$url"
+            if ! [[ "$name" =~ ^[a-z0-9-]+$ ]]; then echo "Skipping a line: the name must be a-z, 0-9 or '-'"; failed=1; continue; fi
+            echo "Backing up $name"
+            if versions="$(psql -X -q -At "$url" -c "select string_agg(version, ',' order by version) from cafeos_meta.schema_migrations")" &&
+              { echo "-- CafeOS single-shop backup $stamp"
+                echo "-- cafeos-migrations: $versions"
+                pg_dump --data-only --no-owner --no-privileges --schema=public --schema=app --schema=private "$url"
+                pg_dump --data-only --no-owner --no-privileges --table=auth.users --table=auth.identities "$url"
+              } 2> >(grep -v '^pg_dump: \(warning\|detail\|hint\)' >&2) | gzip -9 > "out/$name-$stamp.sql.gz"; then
+              gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+                -o "out/$name-$stamp.sql.gz.gpg" "out/$name-$stamp.sql.gz" 3<<<"$BACKUP_PASSPHRASE"
+              rm "out/$name-$stamp.sql.gz"
+            else
+              echo "::error::Backup of $name failed"; failed=1; rm -f "out/$name-$stamp.sql.gz"
+            fi
+          done <<< "$SHOP_DB_URLS"
+          ls -l out
+          exit $failed
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shop-backups-${{ github.run_id }}
+          path: out/*.gpg
+          retention-days: 30
+          if-no-files-found: warn

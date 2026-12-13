@@ -63,14 +63,15 @@ copy the `control` rows over, and remove `CONTROL_PLANE_DB_SCHEMA`.
    - Add `cafeos.com` and the wildcard `*.cafeos.com`.
    - The wildcard needs Vercel nameservers.
    - Custom tenant domains are added to this project.
-3. `vercel.json` schedules `/api/cron/provisioning` every 5 minutes. Cron sub-hourly
-   schedules need a Pro plan; on Hobby, use an external scheduler that sends
-   `Authorization: Bearer $CRON_SECRET`.
-   `vercel.json` also runs `/api/cron/billing` once a day (01:17 UTC): billing run, plan sync to data planes,
-   billing emails and usage snapshots. It is safe to run more than once a day.
-   `/api/cron/maintenance` runs daily (02:41 UTC). It re-encrypts secrets still on an older key
-   version, and does nothing when all are current.
-   `/api/cron/payments` runs every 10 minutes and re-checks open Cashfree payments and refunds (see PAYMENTS.md).
+3. `vercel.json` runs every cron job once a day, so it deploys on the Hobby (free) plan:
+   - `/api/cron/billing` 01:17 UTC: billing run, plan sync to data planes, billing emails, usage snapshots.
+   - `/api/cron/maintenance` 02:41 UTC: re-encrypts secrets still on an older key version.
+   - `/api/cron/payments`, `/api/cron/notifications`, `/api/cron/provisioning` around 03:10 UTC as a fallback.
+   Run these three more often with a scheduler: `provisioning` every 5 minutes (new cafes wait for it),
+   `notifications` every minute (WhatsApp retries) and `payments` every 10 minutes (Cashfree re-checks,
+   see PAYMENTS.md). Either use a free external scheduler such as cron-job.org sending
+   `Authorization: Bearer $CRON_SECRET` (GET or POST), or, on Vercel Pro, change the schedules in
+   `vercel.json` to `*/5 * * * *`, `* * * * *` and `*/10 * * * *`. Every job is safe to run more often.
 4. Health checks:
    - `GET /api/health` is liveness.
    - `GET /api/health?deep=1` is readiness (checks the control-plane DB).

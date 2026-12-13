@@ -178,7 +178,7 @@ Verified with unit tests, the SQL suite (224 checks), a production build and a b
 | Encrypted tenant secrets | Done | `private.integration_secrets` in the tenant data plane, AES-256-GCM with AAD `tenant:<id>:<name>`, service-role RPCs only |
 | Connect by QR / status / disconnect / test message | Done | Against the Evolution API v2 contract; QR refreshes by pressing Connect, the page polls for the scan every 5 s for 2 min |
 | Automatic sending | Done (stub-verified) | Outbox → `queue_order_notification` (consent + settings + dedupe in SQL) → worker → `sendText`; retries with backoff, max 5 attempts; permanent errors not retried; > 2 h old dropped |
-| Worker triggers | Done | `after()` kick on every staff order change + `/api/cron/notifications` (every minute in `vercel.json`) |
+| Worker triggers | Done | `after()` kick on every staff order change + `/api/cron/notifications` (daily in `vercel.json`; every minute via an external scheduler) |
 | Click-to-send `wa.me` buttons | Done | Orders board, consenting customers only, message matches the order's state |
 | POS consent | Done | "Customer agreed to get WhatsApp updates" checkbox, recorded in `customer_consents` (source `pos`, who and wording) |
 | Message log | Done | Last 20 messages with masked phone numbers and the reason for skipped/failed ones |

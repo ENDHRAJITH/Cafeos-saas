@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Check } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -7,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { InvoiceStatusBadge, SubscriptionStatusBadge } from "@/components/status";
 import { requireStaff } from "@/lib/auth/tenant";
-import { isControlPlaneConfigured } from "@/lib/env";
+import { isControlPlaneConfigured, isDedicatedMode } from "@/lib/env";
 import { controlPlaneAdmin } from "@/lib/supabase/control-plane";
 import { FEATURES, FEATURE_KEYS, LIMIT_KEYS, type LimitKey } from "@/domain/plans/features";
 import { formatMoney } from "@/domain/money";
@@ -30,6 +31,8 @@ type Inv = { id: string; number: string; status: string; total_minor: number; cu
 
 async function Billing({ params }: { params: PageProps<"/t/[tenant]/settings/billing">["params"] }) {
   const { tenant: slug } = await params;
+  // A single-shop (dedicated) deployment has no CafeOS plan or invoices.
+  if (isDedicatedMode()) notFound();
   const ctx = await requireStaff(slug, "settings.manage");
   const t = ctx.tenant.id;
   const [b, s, p, tb] = await Promise.all([

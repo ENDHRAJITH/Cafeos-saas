@@ -67,6 +67,8 @@ export type StoreFront = {
   businessName: string;
   currency: string;
   logoPath: string | null;
+  /** #RRGGBB from the business profile, or null for the default theme. */
+  brandColor: string | null;
   acceptsOrders: boolean;
   /** Customers can pay to the business UPI ID after ordering (staff still confirm it). */
   upiEnabled: boolean;
@@ -82,14 +84,14 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 export async function loadStoreFront(db: SupabaseClient, tenantId: string, qr: ResolvedQr, now = new Date()): Promise<StoreFront> {
   const c = await loadBranchCatalogue(db, tenantId, qr.branchId, qr.branchTimezone, now);
   return {
-    businessName: c.businessName, currency: c.currency, logoPath: c.logoPath, upiEnabled: c.upiEnabled,
+    businessName: c.businessName, currency: c.currency, logoPath: c.logoPath, brandColor: c.brandColor, upiEnabled: c.upiEnabled,
     acceptsOrders: !!c.branchSettings && (qr.kind === "table" ? c.branchSettings.accepts_qr_orders : c.branchSettings.accepts_takeaway),
     settings: c.settings, menu: c.menu,
   };
 }
 
 export type BranchCatalogue = {
-  businessName: string; currency: string; logoPath: string | null; upiEnabled: boolean; timezone: string;
+  businessName: string; currency: string; logoPath: string | null; brandColor: string | null; upiEnabled: boolean; timezone: string;
   branchSettings: { accepts_qr_orders: boolean; accepts_takeaway: boolean; service_charge_bps: number } | null;
   settings: CartSettings; menu: Menu;
 };
@@ -105,7 +107,7 @@ export async function loadBranchCatalogue(db: SupabaseClient, tenantId: string, 
   const b = branchId;
   const [profile, branchSettings, categories, products, variants, productAddons, addonGroups, addons, overrides, availability, taxes, hours, payments] =
     await Promise.all([
-      db.from("business_profile").select("display_name, prices_include_tax, timezone, currency, logo_path").eq("tenant_id", t).maybeSingle(),
+      db.from("business_profile").select("display_name, prices_include_tax, timezone, currency, logo_path, brand_primary_color").eq("tenant_id", t).maybeSingle(),
       db.from("branch_settings").select("accepts_qr_orders, accepts_takeaway, service_charge_bps").eq("tenant_id", t).eq("branch_id", b).maybeSingle(),
       db.from("categories").select("id, parent_id, name, description, sort_order, image_path").eq("tenant_id", t).eq("is_active", true).is("deleted_at", null),
       db.from("products").select("id, category_id, name, description, image_path, base_price_minor, food_type, is_available, is_featured, tax_setting_id, kitchen_station_id, sort_order")
@@ -122,7 +124,7 @@ export async function loadBranchCatalogue(db: SupabaseClient, tenantId: string, 
       db.from("payment_settings").select("upi_enabled").eq("tenant_id", t).maybeSingle(),
     ]);
 
-  type Profile = { display_name: string; prices_include_tax: boolean; timezone: string; currency: string; logo_path: string | null };
+  type Profile = { display_name: string; prices_include_tax: boolean; timezone: string; currency: string; logo_path: string | null; brand_primary_color: string | null };
   type Settings = { accepts_qr_orders: boolean; accepts_takeaway: boolean; service_charge_bps: number };
   const p = must<Profile | null>(profile, "business profile");
   const s = must<Settings | null>(branchSettings, "branch settings");
@@ -146,6 +148,7 @@ export async function loadBranchCatalogue(db: SupabaseClient, tenantId: string, 
     businessName: p?.display_name ?? "",
     currency: p?.currency ?? "INR",
     logoPath: p?.logo_path ?? null,
+    brandColor: p?.brand_primary_color ?? null,
     upiEnabled: must<{ upi_enabled: boolean } | null>(payments, "payment settings")?.upi_enabled ?? false,
     timezone,
     branchSettings: s,

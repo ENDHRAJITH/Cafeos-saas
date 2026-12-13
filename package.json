@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:sql": "tests/sql/run.sh",
     "typecheck": "tsc --noEmit",
-    "load-test": "node scripts/load-test.mjs"
+    "load-test": "node scripts/load-test.mjs",
+    "setup-shop": "node scripts/setup-shop.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -37,6 +38,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"

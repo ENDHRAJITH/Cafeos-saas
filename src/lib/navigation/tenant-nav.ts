@@ -45,7 +45,7 @@ export function tenantNav(ctx: Pick<StaffContext, "can" | "hasFeature">, base: s
       ctx.can("settings.manage") && { href: `${base}/settings/payments`, label: "Payments", icon: Wallet },
       ctx.can("loyalty.manage") && { href: `${base}/settings/loyalty`, label: "Loyalty points", icon: Gift },
       ctx.can("integrations.manage") && ctx.hasFeature("whatsapp") && { href: `${base}/settings/whatsapp`, label: "WhatsApp", icon: MessageCircle },
-      ctx.can("settings.manage") && { href: `${base}/settings/billing`, label: "Plan & billing", icon: ReceiptText },
+      opts.hosted && ctx.can("settings.manage") && { href: `${base}/settings/billing`, label: "Plan & billing", icon: ReceiptText },
       opts.hosted && ctx.can("settings.manage") && { href: `${base}/settings/support`, label: "Support access", icon: LifeBuoy },
     ] },
   ];

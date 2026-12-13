@@ -57,6 +57,8 @@ async function Storefront({ params }: { params: PageProps<"/order/[tenant]/[toke
       slug={slug}
       token={token}
       businessName={store.businessName || r.tenant.displayName}
+      logoUrl={menuImageUrl(dpUrl, store.logoPath, "thumb")}
+      brandColor={store.brandColor}
       where={whereLabel(r.qr)}
       branchName={r.qr.branchName}
       open={store.menu.open}

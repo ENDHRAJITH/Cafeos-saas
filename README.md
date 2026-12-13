@@ -32,6 +32,7 @@ npm run dev
 ```
 
 Set up the control plane and a shared data plane first: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+For one business per install (its own Vercel + Supabase project), see [docs/SINGLE-SHOP.md](docs/SINGLE-SHOP.md).
 
 ## Checks
 
@@ -48,6 +49,7 @@ Set up the control plane and a shared data plane first: [docs/DEPLOYMENT.md](doc
 - [Security](docs/SECURITY.md)
 - [Environment](docs/ENVIRONMENT.md)
 - [Deployment & operations](docs/DEPLOYMENT.md)
+- [Single-shop installs (one business per client, free plans)](docs/SINGLE-SHOP.md)
 - [API](docs/API.md)
 - [WhatsApp setup](docs/WHATSAPP.md)
 - [Roadmap](docs/ROADMAP.md)

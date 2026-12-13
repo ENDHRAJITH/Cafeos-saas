@@ -40,3 +40,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# single-shop setup values (scripts/setup-shop.mjs) and database backups
+*.shop.env
+/backups/

@@ -14,6 +14,7 @@ import { placeQrOrder, quoteQrCheckout, type CheckoutResult, type QuoteResult } 
 import { offerSummary } from "@/domain/promotions/promotions";
 import { ItemSheet, Sheet, Stepper } from "@/components/ordering/item-sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { brandStyle } from "@/lib/branding";
 
 export type ClientProduct = MenuProduct & { imageUrl: string | null };
 export type ClientCategory = { id: string; name: string; description: string | null; imageUrl: string | null; products: ClientProduct[] };
@@ -46,7 +47,7 @@ function useStored<T>(key: string, fallback: T): [T, (update: (cur: T) => T | nu
   return [value, set];
 }
 type Props = {
-  slug: string; token: string; businessName: string; where: string; branchName: string;
+  slug: string; token: string; businessName: string; logoUrl: string | null; brandColor: string | null; where: string; branchName: string;
   open: boolean; acceptsOrders: boolean; upiEnabled: boolean; settings: CartSettings; currency: string; categories: ClientCategory[];
 };
 
@@ -97,13 +98,19 @@ export function OrderApp(props: Props) {
   const featured = categories.flatMap((c) => c.products).filter((p) => p.featured && (!vegOnly || p.foodType === "veg" || p.foodType === "vegan")).slice(0, 10);
 
   return (
-    <div className="min-h-screen bg-cream-50 pb-28">
+    <div className="min-h-screen bg-cream-50 pb-28" style={brandStyle(props.brandColor)}>
       <header className="sticky top-0 z-20 border-b border-ink-100 bg-surface/95 backdrop-blur">
         <div className="mx-auto max-w-2xl px-4 pt-3">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-semibold leading-tight">{props.businessName}</h1>
-              <p className="text-sm text-ink-500">{props.where} · {props.branchName}</p>
+            <div className="flex min-w-0 items-center gap-3">
+              {props.logoUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- small logo from the cafe's own storage
+                <img src={props.logoUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-ink-100" />
+              )}
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-semibold leading-tight">{props.businessName}</h1>
+                <p className="text-sm text-ink-500">{props.where} · {props.branchName}</p>
+              </div>
             </div>
             <ThemeToggle className="-mr-1.5" />
           </div>

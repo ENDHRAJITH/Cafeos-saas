@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import Link from "next/link";
 import { LogOut, UserRound } from "lucide-react";
 import { MobileDrawer } from "@/components/shell/mobile-drawer";
@@ -10,6 +10,8 @@ import { isControlPlaneConfigured } from "@/lib/env";
 import { tenantNav } from "@/lib/navigation/tenant-nav";
 import { tenantSignOut } from "../auth-actions";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { isUsableBrandColor } from "@/lib/branding";
+import { menuImageUrl } from "@/lib/media";
 
 /**
  * Cafe workspace shell: grouped sidebar on desktop, a slide-in drawer on
@@ -44,13 +46,34 @@ function sections(ctx: StaffContext, slug: string) {
   return tenantNav(ctx, `/t/${slug}`, { hosted: isControlPlaneConfigured() });
 }
 
-function TenantBadge({ name }: { name: string }) {
+type Branding = { logoUrl: string | null; brandColor: string | null };
+
+/** The cafe's logo and brand colour; the default look when unset or unreadable. */
+const loadBranding = cache(async (ctx: StaffContext): Promise<Branding> => {
+  const { data } = await ctx.db.from("business_profile").select("logo_path, brand_primary_color")
+    .eq("tenant_id", ctx.tenant.id).maybeSingle<{ logo_path: string | null; brand_primary_color: string | null }>();
+  return {
+    logoUrl: menuImageUrl(ctx.tenant.dataPlane!.url, data?.logo_path ?? null, "thumb"),
+    brandColor: isUsableBrandColor(data?.brand_primary_color) ? data!.brand_primary_color : null,
+  };
+});
+
+/** Recolours primary buttons across the workspace (in both themes, hence the specificity). The value is a validated #RRGGBB. */
+function BrandColorStyle({ color }: { color: string | null }) {
+  if (!color) return null;
+  return <style>{`:root:root:root{--color-primary:${color};--color-primary-hover:color-mix(in oklab, ${color} 82%, black)}`}</style>;
+}
+
+function TenantBadge({ name, logoUrl }: { name: string; logoUrl: string | null }) {
   return (
     <div className="flex items-center gap-3 px-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-sm font-semibold text-white" aria-hidden>{initials(name)}</span>
+      {logoUrl
+        // eslint-disable-next-line @next/next/no-img-element -- small logo from the cafe's own storage
+        ? <img src={logoUrl} alt="" className="size-9 shrink-0 rounded-lg object-cover ring-1 ring-ink-100" />
+        : <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-sm font-semibold text-white" aria-hidden>{initials(name)}</span>}
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-ink-900">{name}</p>
-        <p className="text-xs text-ink-500">CafeOS workspace</p>
+        <p className="text-xs text-ink-500">Staff workspace</p>
       </div>
     </div>
   );
@@ -59,9 +82,11 @@ function TenantBadge({ name }: { name: string }) {
 async function Sidebar({ params }: { params: LayoutProps<"/t/[tenant]">["params"] }) {
   const { tenant: slug } = await params;
   const ctx = await requireStaff(slug);
+  const brand = await loadBranding(ctx);
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-ink-100 bg-surface md:flex print:hidden">
-      <div className="border-b border-ink-100 py-3"><TenantBadge name={ctx.tenant.displayName} /></div>
+      <BrandColorStyle color={brand.brandColor} />
+      <div className="border-b border-ink-100 py-3"><TenantBadge name={ctx.tenant.displayName} logoUrl={brand.logoUrl} /></div>
       <div className="flex-1 overflow-y-auto px-3 py-4"><SidebarNav sections={sections(ctx, slug)} label="Workspace" /></div>
     </aside>
   );
@@ -70,10 +95,12 @@ async function Sidebar({ params }: { params: LayoutProps<"/t/[tenant]">["params"
 async function MobileNav({ params }: { params: LayoutProps<"/t/[tenant]">["params"] }) {
   const { tenant: slug } = await params;
   const ctx = await requireStaff(slug);
+  const brand = await loadBranding(ctx);
   return (
     <div className="flex min-w-0 items-center gap-2 md:hidden">
+      <BrandColorStyle color={brand.brandColor} />
       <MobileDrawer label="Workspace menu">
-        <div className="mb-4"><TenantBadge name={ctx.tenant.displayName} /></div>
+        <div className="mb-4"><TenantBadge name={ctx.tenant.displayName} logoUrl={brand.logoUrl} /></div>
         <SidebarNav sections={sections(ctx, slug)} label="Workspace" />
       </MobileDrawer>
       <p className="truncate text-sm font-semibold text-ink-900">{ctx.tenant.displayName}</p>

@@ -121,7 +121,7 @@ claim_due_notifications → Evolution sendText → finish_notification (sent / r
 - Order changes older than 2 hours are dropped, never sent late (e.g. after switching WhatsApp on).
 - "Number not on WhatsApp", a wrong API key or a deleted instance are not retried; a wrong key also
   sets the status to **Error** on the settings page.
-- On Vercel, `vercel.json` runs the cron every minute (Pro plan). On Hobby, only the after-action kick
+- On Vercel, `vercel.json` runs the cron once a day so it deploys on Hobby; schedule it every minute with an external scheduler (docs/DEPLOYMENT.md) or Vercel Pro. Without one, only the after-action kick
   runs; call `/api/cron/notifications` with `Authorization: Bearer $CRON_SECRET` from any external
   scheduler to retry failed messages.
 
