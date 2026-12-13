@@ -39,7 +39,7 @@ async function Pos({ params, searchParams }: Pick<PageProps<"/t/[tenant]/pos">, 
         <div className="flex flex-wrap gap-2">
           {branches.map((x) => (
             <Link key={x.id} href={`/t/${slug}/pos?b=${x.id}`}
-              className={cn("rounded-full px-3 py-1 text-sm", x.id === branch.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>{x.name}</Link>
+              className={cn("rounded-full px-3 py-1 text-sm", x.id === branch.id ? "bg-primary text-white" : "bg-cream-100 text-brand-800")}>{x.name}</Link>
           ))}
         </div>
       )}

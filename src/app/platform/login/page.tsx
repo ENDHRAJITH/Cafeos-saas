@@ -3,12 +3,14 @@ import { Logo } from "@/components/brand";
 import { Card, CardContent } from "@/components/ui/card";
 import { platformSignIn } from "../auth-actions";
 import { LoginForm } from "./login-form";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Platform sign in" };
 
 export default function PlatformLoginPage() {
   return (
-    <main className="grid min-h-screen place-items-center bg-brand-900 px-4">
+    <main className="relative grid min-h-screen place-items-center bg-deep px-4">
+      <ThemeToggle tone="dark" className="absolute right-3 top-3" />
       <div className="w-full max-w-sm space-y-6">
         <Logo inverted className="justify-center" />
         <Card>

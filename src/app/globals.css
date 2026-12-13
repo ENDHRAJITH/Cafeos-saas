@@ -3,7 +3,7 @@
 /*
  * CafeOS design tokens.
  * Deep green (brand), warm cream (surfaces), fresh green (accent), charcoal (text).
- * All foreground/background pairs meet WCAG AA contrast.
+ * All foreground/background pairs meet WCAG AA contrast, in both the light and dark themes.
  */
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -51,8 +51,116 @@
   --color-info-600: #2f6aa8;
   --color-info-700: #24548a;
 
+  /* Semantic surfaces: these are what change between light and dark. */
+  --color-surface: #ffffff;         /* cards, panels, header */
+  --color-primary: #175636;         /* solid primary buttons and selected chips */
+  --color-primary-hover: #11422a;
+  --color-danger-solid: #c0362c;    /* solid destructive buttons and urgent badges */
+  --color-danger-solid-hover: #9b2a22;
+  --color-deep: #0b2e1d;            /* full-bleed brand backgrounds (platform sign-in) */
+
   --radius-card: 0.875rem;
   --shadow-card: 0 1px 2px rgb(16 24 20 / 0.04), 0 1px 3px rgb(16 24 20 / 0.06);
+}
+
+/* Dark ("night") theme. The <html> element gets the `dark` class from the theme script in the
+   root layout (saved choice, or the device setting when the choice is "Auto"). Only the colour
+   tokens change, so every screen follows without per-page styles. Printing always uses the light
+   palette (receipts, QR sheets). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@media screen {
+  html.dark {
+    color-scheme: dark;
+    --color-brand-50: #11261b;
+    --color-brand-100: #173322;
+    --color-brand-200: #1f4a32;
+    --color-brand-300: #2b6646;
+    --color-brand-400: #3f8a60;
+    --color-brand-500: #4fa574;
+    --color-brand-600: #62bb89;
+    --color-brand-700: #7fcfa1;
+    --color-brand-800: #a8e0bf;
+    --color-brand-900: #d3f0de;
+    --color-cream-50: #0f1512;
+    --color-cream-100: #1b241f;
+    --color-cream-200: #28322c;
+    --color-ink-900: #eef2ef;
+    --color-ink-800: #dde3df;
+    --color-ink-700: #c8d0cb;
+    --color-ink-600: #b0bab4;
+    --color-ink-500: #98a39d;
+    --color-ink-400: #79847e;
+    --color-ink-300: #4b5650;
+    --color-ink-200: #333d38;
+    --color-ink-100: #252e29;
+    --color-ink-50: #0c1110;
+    --color-danger-50: #2b1614;
+    --color-danger-100: #3b1d1a;
+    --color-danger-600: #f08a80;
+    --color-danger-700: #f6aaa2;
+    --color-warning-50: #2a2110;
+    --color-warning-500: #e2b24c;
+    --color-warning-600: #e7bb63;
+    --color-warning-700: #efcb84;
+    --color-warning-800: #f5dba6;
+    --color-info-50: #0f1d2b;
+    --color-info-600: #80b2e8;
+    --color-info-700: #a6c9f0;
+    --color-surface: #151d19;
+    --color-primary: #237a4d;
+    --color-primary-hover: #1b6640;
+    --color-danger-solid: #b9342a;
+    --color-danger-solid-hover: #9b2a22;
+    --color-deep: #08190f;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
+  }
+  /* Areas that are designed dark in both themes (sidebar, sign-in brand panel, TV display) and
+     paper-like areas (receipt) keep the light tokens. */
+  html.dark .theme-fixed {
+    color-scheme: light;
+    --color-brand-50: #eef7f1;
+    --color-brand-100: #d5ecdd;
+    --color-brand-200: #a9d8bb;
+    --color-brand-300: #78c095;
+    --color-brand-400: #4aa271;
+    --color-brand-500: #2f855a;
+    --color-brand-600: #1f6b45;
+    --color-brand-700: #175636;
+    --color-brand-800: #11422a;
+    --color-brand-900: #0b2e1d;
+    --color-cream-50: #fdfbf6;
+    --color-cream-100: #f8f3e7;
+    --color-cream-200: #efe5cf;
+    --color-ink-900: #1c2420;
+    --color-ink-800: #2b3430;
+    --color-ink-700: #3b4540;
+    --color-ink-600: #505b55;
+    --color-ink-500: #66716b;
+    --color-ink-400: #8b958f;
+    --color-ink-300: #b8c0bb;
+    --color-ink-200: #d3d9d5;
+    --color-ink-100: #e7ebe8;
+    --color-ink-50: #f4f6f5;
+    --color-danger-50: #fdf0ef;
+    --color-danger-100: #f9dcd9;
+    --color-danger-600: #c0362c;
+    --color-danger-700: #9b2a22;
+    --color-warning-50: #fdf6e7;
+    --color-warning-500: #d69e2e;
+    --color-warning-600: #b7791f;
+    --color-warning-700: #975a16;
+    --color-warning-800: #7a4f12;
+    --color-info-50: #eef4fb;
+    --color-info-600: #2f6aa8;
+    --color-info-700: #24548a;
+    --color-surface: #ffffff;
+    --color-primary: #175636;
+    --color-primary-hover: #11422a;
+    --color-danger-solid: #c0362c;
+    --color-danger-solid-hover: #9b2a22;
+    --color-deep: #0b2e1d;
+  }
 }
 
 @layer base {
@@ -65,5 +173,22 @@
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+  /* Fieldsets default to min-width: min-content, which lets a wide row of inputs push the
+     whole page sideways on phones. */
+  fieldset {
+    min-width: 0;
+  }
+  /* Grid children default to min-width: auto, so a wide table would stretch its column instead
+     of scrolling inside its own card. */
+  .grid > * {
+    min-width: 0;
+  }
+  /* Text colour is inherited as a computed value, so a light-token area inside a dark page needs
+     its own default. In the base layer so `text-white` etc. on the same element still win. */
+  @media screen {
+    html.dark .theme-fixed {
+      color: var(--color-ink-900);
+    }
   }
 }

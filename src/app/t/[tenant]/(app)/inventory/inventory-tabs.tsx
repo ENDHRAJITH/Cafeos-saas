@@ -20,7 +20,7 @@ export function BranchPicker({ base, branches, current, extra = {} }: { base: st
         const q = new URLSearchParams({ ...extra, branch: b.id });
         return (
           <a key={b.id} href={`${base}?${q}`} aria-current={b.id === current ? "true" : undefined}
-            className={b.id === current ? "rounded-full bg-brand-700 px-3 py-1 text-sm text-white" : "rounded-full bg-cream-100 px-3 py-1 text-sm text-brand-800"}>
+            className={b.id === current ? "rounded-full bg-primary px-3 py-1 text-sm text-white" : "rounded-full bg-cream-100 px-3 py-1 text-sm text-brand-800"}>
             {b.name}
           </a>
         );

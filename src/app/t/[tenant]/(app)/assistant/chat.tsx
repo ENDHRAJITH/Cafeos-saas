@@ -77,7 +77,7 @@ export function AssistantChat({ slug, suggestions }: { slug: string; suggestions
   };
 
   return (
-    <div className="flex min-h-[60vh] flex-col rounded-2xl border border-ink-100 bg-white shadow-sm">
+    <div className="flex min-h-[60vh] flex-col rounded-2xl border border-ink-100 bg-surface shadow-sm">
       <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6" aria-live="polite" aria-busy={busy}>
         {turns.length === 0 ? (
           <div className="mx-auto max-w-xl py-8 text-center">
@@ -96,7 +96,7 @@ export function AssistantChat({ slug, suggestions }: { slug: string; suggestions
         ) : turns.map((t, i) => (
           <div key={i} className={cn("flex", t.role === "user" ? "justify-end" : "justify-start")}>
             {t.role === "user" ? (
-              <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-700 px-4 py-2.5 text-sm text-white">{t.text}</p>
+              <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-sm text-white">{t.text}</p>
             ) : (
               <div className="flex max-w-[92%] gap-3">
                 <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700"><Sparkles className="size-3.5" aria-hidden /></span>
@@ -114,7 +114,7 @@ export function AssistantChat({ slug, suggestions }: { slug: string; suggestions
         <div ref={endRef} />
       </div>
       <form onSubmit={submit} className="border-t border-ink-100 p-3 sm:p-4">
-        <div className="flex items-end gap-2 rounded-xl border border-ink-200 bg-white px-3 py-2 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100">
+        <div className="flex items-end gap-2 rounded-xl border border-ink-200 bg-surface px-3 py-2 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100">
           <label htmlFor="assistant-q" className="sr-only">Your question</label>
           <textarea id="assistant-q" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} rows={1} maxLength={1000}
             placeholder="e.g. Which items sold best this week?" disabled={busy}

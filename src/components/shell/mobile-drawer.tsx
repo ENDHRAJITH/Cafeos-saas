@@ -34,11 +34,11 @@ export function MobileDrawer({ children, label = "Menu", tone = "light" }: { chi
       {/* Portal: a blurred sticky header would otherwise become the containing block of this fixed overlay. */}
       {open && createPortal(
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label={label}>
-          <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-ink-900/40 backdrop-blur-[1px]" />
+          <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/40 backdrop-blur-[1px]" />
           <div ref={panel}
             onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}
             className={cn("absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] flex-col overflow-y-auto px-3 pb-6 pt-3 shadow-xl",
-              tone === "dark" ? "bg-brand-900" : "bg-white")}>
+              tone === "dark" ? "theme-fixed bg-brand-900" : "bg-surface")}>
             <div className="flex justify-end">
               <button type="button" onClick={() => setOpen(false)} aria-label="Close menu"
                 className={cn("grid size-10 place-items-center rounded-lg", tone === "dark" ? "text-white hover:bg-white/10" : "text-ink-600 hover:bg-ink-50")}>

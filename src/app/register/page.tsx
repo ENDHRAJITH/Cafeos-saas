@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPublicPlans } from "@/lib/plans";
 import { RegistrationForm } from "./registration-form";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Register your cafe" };
 
@@ -13,7 +14,7 @@ export default function RegisterPage({ searchParams }: PageProps<"/register">) {
   return (
     <main className="min-h-screen bg-cream-50">
       <div className="mx-auto flex max-w-2xl flex-col gap-8 px-4 py-10">
-        <Logo />
+        <div className="flex items-center justify-between"><Logo /><ThemeToggle /></div>
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">Register your business</h1>
           <p className="text-ink-500">Tell us about your cafe. Applications are reviewed before your workspace is created.</p>

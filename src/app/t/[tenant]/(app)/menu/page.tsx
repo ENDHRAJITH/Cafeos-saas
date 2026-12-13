@@ -84,7 +84,7 @@ async function Menu({ params, searchParams }: Pick<PageProps<"/t/[tenant]/menu">
             <form className="ml-auto" action={`/t/${slug}/menu`}>
               {filter && <input type="hidden" name="c" value={filter} />}
               <input name="q" defaultValue={q} placeholder="Search items" aria-label="Search items"
-                className="h-9 w-48 rounded-lg border border-ink-200 bg-white px-3 text-sm outline-none focus:border-brand-500" />
+                className="h-9 w-48 rounded-lg border border-ink-200 bg-surface px-3 text-sm outline-none focus:border-brand-500" />
             </form>
           </div>
           <Card>
@@ -140,7 +140,7 @@ async function Menu({ params, searchParams }: Pick<PageProps<"/t/[tenant]/menu">
 function FilterPill({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
     <Link href={href} aria-current={active ? "true" : undefined}
-      className={cn("rounded-full border px-3 py-1 text-sm", active ? "border-brand-700 bg-brand-700 text-white" : "border-ink-200 bg-white text-ink-700 hover:border-ink-300")}>
+      className={cn("rounded-full border px-3 py-1 text-sm", active ? "border-primary bg-primary text-white" : "border-ink-200 bg-surface text-ink-700 hover:border-ink-300")}>
       {children}
     </Link>
   );

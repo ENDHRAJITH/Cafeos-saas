@@ -13,6 +13,7 @@ import { CONSENT_WORDING, normalisePhone } from "@/lib/validation/ordering";
 import { placeQrOrder, quoteQrCheckout, type CheckoutResult, type QuoteResult } from "./actions";
 import { offerSummary } from "@/domain/promotions/promotions";
 import { ItemSheet, Sheet, Stepper } from "@/components/ordering/item-sheet";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export type ClientProduct = MenuProduct & { imageUrl: string | null };
 export type ClientCategory = { id: string; name: string; description: string | null; imageUrl: string | null; products: ClientProduct[] };
@@ -97,20 +98,25 @@ export function OrderApp(props: Props) {
 
   return (
     <div className="min-h-screen bg-cream-50 pb-28">
-      <header className="sticky top-0 z-20 border-b border-ink-100 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-ink-100 bg-surface/95 backdrop-blur">
         <div className="mx-auto max-w-2xl px-4 pt-3">
-          <h1 className="text-lg font-semibold leading-tight">{props.businessName}</h1>
-          <p className="text-sm text-ink-500">{props.where} · {props.branchName}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold leading-tight">{props.businessName}</h1>
+              <p className="text-sm text-ink-500">{props.where} · {props.branchName}</p>
+            </div>
+            <ThemeToggle className="-mr-1.5" />
+          </div>
           <div className="mt-3 flex items-center gap-2">
             <label className="relative flex-1">
               <span className="sr-only">Search the menu</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-300" aria-hidden />
               <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search dishes"
-                className="h-10 w-full rounded-lg border border-ink-100 bg-white pl-9 pr-3 text-sm outline-none focus:border-brand-600" />
+                className="h-10 w-full rounded-lg border border-ink-100 bg-surface pl-9 pr-3 text-sm outline-none focus:border-brand-600" />
             </label>
             <button type="button" aria-pressed={vegOnly} onClick={() => setVegOnly((v) => !v)}
               className={cn("flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium",
-                vegOnly ? "border-brand-600 bg-brand-50 text-brand-800" : "border-ink-100 bg-white text-ink-700")}>
+                vegOnly ? "border-brand-600 bg-brand-50 text-brand-800" : "border-ink-100 bg-surface text-ink-700")}>
               <FoodTypeMark type="veg" /> Veg only
             </button>
           </div>
@@ -145,7 +151,7 @@ export function OrderApp(props: Props) {
               {featured.map((p) => (
                 <button key={p.id} type="button" disabled={!canOrder || p.unavailable !== null}
                   onClick={() => (p.variants.length || p.addonGroups.length ? setSheet({ kind: "item", product: p }) : add({ productId: p.id, variantId: null, addonIds: [], quantity: 1 }))}
-                  className="w-36 shrink-0 snap-start overflow-hidden rounded-card bg-white text-left shadow-card disabled:opacity-60">
+                  className="w-36 shrink-0 snap-start overflow-hidden rounded-card bg-surface text-left shadow-card disabled:opacity-60">
                   <Photo src={p.imageUrl} name={p.name} className="h-24 w-full" />
                   <span className="block p-2">
                     <span className="flex items-center gap-1 text-sm font-medium leading-tight"><FoodTypeMark type={p.foodType} /><span className="line-clamp-1">{p.name}</span></span>
@@ -175,7 +181,7 @@ export function OrderApp(props: Props) {
                 {c.description && <p className="text-sm text-ink-500">{c.description}</p>}
               </>
             )}
-            <ul className="mt-2 divide-y divide-ink-100 rounded-card bg-white shadow-card">
+            <ul className="mt-2 divide-y divide-ink-100 rounded-card bg-surface shadow-card">
               {c.products.map((p) => (
                 <ProductRow key={p.id} p={p} money={money} canOrder={canOrder}
                   inCart={lines.filter((l) => l.productId === p.id).reduce((n, l) => n + l.quantity, 0)}
@@ -191,7 +197,7 @@ export function OrderApp(props: Props) {
       {count > 0 && sheet === null && (
         <div className="fixed inset-x-0 bottom-0 z-30 p-3">
           <button type="button" onClick={() => setSheet({ kind: "cart" })}
-            className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between rounded-xl bg-brand-700 px-5 text-white shadow-lg">
+            className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between rounded-xl bg-primary px-5 text-white shadow-lg">
             <span className="flex items-center gap-2 text-sm font-medium"><ShoppingBag className="size-5" aria-hidden />{count} item{count > 1 ? "s" : ""}</span>
             <span className="font-semibold">{priced?.ok ? money(priced.pricing.total) : ""} · View cart</span>
           </button>
@@ -250,7 +256,7 @@ function CategoryTiles({ categories }: { categories: ClientCategory[] }) {
           const pic = c.imageUrl ?? c.products.find((p) => p.imageUrl)?.imageUrl ?? null;
           return (
             <a key={c.id} href={`#cat-${c.id}`} className="flex w-18 shrink-0 flex-col items-center gap-1.5 text-center">
-              {pic ? <Photo src={pic} name={c.name} className="size-16 rounded-full ring-2 ring-white shadow-card" />
+              {pic ? <Photo src={pic} name={c.name} className="size-16 rounded-full ring-2 ring-surface shadow-card" />
                 : <span className="grid size-16 place-items-center rounded-full bg-cream-100 text-brand-700 shadow-card"><UtensilsCrossed className="size-6" aria-hidden /></span>}
               <span className="line-clamp-2 text-xs font-medium leading-tight text-ink-800">{c.name}</span>
             </a>
@@ -287,7 +293,7 @@ function CategoryNav({ categories }: { categories: ClientCategory[] }) {
       {categories.map((c) => (
         <a key={c.id} href={`#cat-${c.id}`} data-pill={c.id} aria-current={active === c.id ? "true" : undefined}
           className={cn("shrink-0 rounded-full px-3 py-1 text-sm transition-colors",
-            active === c.id ? "bg-brand-700 font-medium text-white" : "bg-cream-100 text-brand-800")}>
+            active === c.id ? "bg-primary font-medium text-white" : "bg-cream-100 text-brand-800")}>
           {c.name}
         </a>
       ))}
@@ -313,10 +319,10 @@ function ProductRow({ p, money, canOrder, inCart, onAdd }: {
       <div className={cn("relative flex w-28 shrink-0 flex-col items-center", p.imageUrl ? "pb-3" : "justify-center")}>
         {p.imageUrl && <Photo src={p.imageUrl} name={p.name} className="size-28 rounded-xl" />}
         {unavailable ? (
-          <span className={cn("text-xs font-medium text-ink-500", p.imageUrl && "absolute -bottom-1 rounded-md bg-white px-2 py-1 shadow-card")}>{unavailable}</span>
+          <span className={cn("text-xs font-medium text-ink-500", p.imageUrl && "absolute -bottom-1 rounded-md bg-surface px-2 py-1 shadow-card")}>{unavailable}</span>
         ) : canOrder ? (
           <Button size="sm" variant="secondary" onClick={onAdd} aria-label={`Add ${p.name}`}
-            className={cn("w-24 font-semibold text-brand-700", p.imageUrl && "absolute -bottom-1 bg-white shadow-card hover:bg-cream-50")}>
+            className={cn("w-24 font-semibold text-brand-700", p.imageUrl && "absolute -bottom-1 bg-surface shadow-card hover:bg-cream-50")}>
             {inCart > 0 ? `Add · ${inCart}` : "Add"}
           </Button>
         ) : null}

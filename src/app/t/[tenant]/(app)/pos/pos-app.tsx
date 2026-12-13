@@ -146,26 +146,26 @@ export function PosApp(props: Props) {
             <span className="sr-only">Search items</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-300" aria-hidden />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search items"
-              className="h-10 w-full rounded-lg border border-ink-100 bg-white pl-9 pr-3 text-sm outline-none focus:border-brand-600" />
+              className="h-10 w-full rounded-lg border border-ink-100 bg-surface pl-9 pr-3 text-sm outline-none focus:border-brand-600" />
           </label>
           <span className="text-sm text-ink-500">{props.branchName}</span>
         </div>
         <nav aria-label="Categories" className="flex gap-2 overflow-x-auto pb-1">
           {[{ id: "all", name: "All" }, ...categories].map((c) => (
             <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}
-              className={cn("shrink-0 rounded-full px-3 py-1.5 text-sm", category === c.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>
+              className={cn("shrink-0 rounded-full px-3 py-1.5 text-sm", category === c.id ? "bg-primary text-white" : "bg-cream-100 text-brand-800")}>
               {c.name}
             </button>
           ))}
         </nav>
         {shown.length === 0 ? (
-          <p className="rounded-card bg-white p-6 text-center text-sm text-ink-500 shadow-card">No items match.</p>
+          <p className="rounded-card bg-surface p-6 text-center text-sm text-ink-500 shadow-card">No items match.</p>
         ) : (
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
             {shown.map((p) => (
               <li key={p.id}>
                 <button type="button" onClick={() => tap(p)} disabled={!!p.unavailable}
-                  className="flex h-full min-h-20 w-full flex-col justify-between rounded-lg border border-ink-100 bg-white p-3 text-left shadow-sm hover:border-brand-600 disabled:cursor-not-allowed disabled:opacity-50">
+                  className="flex h-full min-h-20 w-full flex-col justify-between rounded-lg border border-ink-100 bg-surface p-3 text-left shadow-sm hover:border-brand-600 disabled:cursor-not-allowed disabled:opacity-50">
                   <span className="flex items-start gap-1.5 text-sm font-medium leading-snug"><FoodTypeMark type={p.foodType} />{p.name}</span>
                   <span className="mt-1 text-xs text-ink-500">
                     {p.unavailable === "sold_out" ? "Sold out" : p.unavailable === "not_now" ? "Not available now"
@@ -179,12 +179,12 @@ export function PosApp(props: Props) {
       </section>
 
       {/* ---------------- bill ---------------- */}
-      <aside aria-label="Current bill" className="flex flex-col rounded-card bg-white shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-6rem)]">
+      <aside aria-label="Current bill" className="flex flex-col rounded-card bg-surface shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-6rem)]">
         <div className="border-b border-ink-100 p-3">
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-ink-50 p-1 text-sm" role="radiogroup" aria-label="Order type">
             {(["dine_in", "takeaway", "counter"] as const).map((t) => (
               <button key={t} type="button" role="radio" aria-checked={orderType === t} onClick={() => setOrderType(t)}
-                className={cn("rounded-md py-1.5", orderType === t ? "bg-white font-medium shadow-sm" : "text-ink-500")}>
+                className={cn("rounded-md py-1.5", orderType === t ? "bg-surface font-medium shadow-sm" : "text-ink-500")}>
                 {t === "dine_in" ? "Dine-in" : t === "takeaway" ? "Takeaway" : "Counter"}
               </button>
             ))}
@@ -193,7 +193,7 @@ export function PosApp(props: Props) {
             <label className="mt-2 flex items-center gap-2 text-sm">
               <span className="shrink-0 text-ink-500">Table</span>
               <select value={tableId} onChange={(e) => setTableId(e.target.value)} aria-label="Table"
-                className="h-9 flex-1 rounded-md border border-ink-100 bg-white px-2">
+                className="h-9 flex-1 rounded-md border border-ink-100 bg-surface px-2">
                 <option value="">No table</option>
                 {props.tables.map((t) => <option key={t.id} value={t.id}>{t.label}{t.status === "occupied" ? " · occupied" : ""}</option>)}
               </select>
@@ -388,7 +388,7 @@ function PaySheet({ total, money, pending, error, onClose, onPay }: {
         {rows.map((r, i) => (
           <div key={r.uid} className="flex items-center gap-2">
             <select value={r.method} onChange={(e) => setRow(r.uid, { method: e.target.value as TenderMethod })} aria-label={`Method ${i + 1}`}
-              className="h-10 rounded-md border border-ink-100 bg-white px-2 text-sm">
+              className="h-10 rounded-md border border-ink-100 bg-surface px-2 text-sm">
               {(Object.keys(METHOD) as TenderMethod[]).map((m) => <option key={m} value={m}>{METHOD[m].label}</option>)}
             </select>
             <input value={r.amount} onChange={(e) => setRow(r.uid, { amount: e.target.value })} inputMode="decimal" aria-label={`Amount ${i + 1}`}
@@ -411,7 +411,7 @@ function PaySheet({ total, money, pending, error, onClose, onPay }: {
         <div className="mt-4 rounded-lg bg-cream-100 p-3 text-sm">
           <label htmlFor="handed" className="font-medium">Cash received from customer</label>
           <input id="handed" value={handed} onChange={(e) => setHanded(e.target.value)} inputMode="decimal" placeholder={minorToInput(cashDue)}
-            className="mt-1 h-10 w-full rounded-md border border-ink-100 bg-white px-2 text-right" />
+            className="mt-1 h-10 w-full rounded-md border border-ink-100 bg-surface px-2 text-right" />
           {change !== null && <p className="mt-2 text-base font-semibold">Change: {money(change)}</p>}
           {tooLittle && <p className="mt-2 text-danger-700">That&apos;s less than the cash due ({money(cashDue)}).</p>}
         </div>

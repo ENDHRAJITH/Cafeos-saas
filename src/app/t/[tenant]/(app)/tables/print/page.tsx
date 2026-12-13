@@ -35,7 +35,7 @@ async function Sheet({ params, searchParams }: Pick<PageProps<"/t/[tenant]/table
       <p className="text-sm text-ink-500 print:hidden">{cards.length} codes for {branch.name}. Each card is about 6 cm wide; cut along the borders.</p>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 print:grid-cols-3 print:gap-3">
         {cards.map((c) => (
-          <div key={c.id} className="flex break-inside-avoid flex-col items-center gap-2 rounded-xl border-2 border-dashed border-ink-200 bg-white p-4 text-center">
+          <div key={c.id} className="flex break-inside-avoid flex-col items-center gap-2 rounded-xl border-2 border-dashed border-ink-200 bg-surface p-4 text-center">
             <p className="text-sm font-semibold text-brand-800">{ctx.tenant.displayName}</p>
             {/* SVG generated server-side by the qrcode library from our own URL */}
             <div className="w-40 [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: c.svg }} />

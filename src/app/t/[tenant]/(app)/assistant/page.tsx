@@ -66,7 +66,7 @@ async function Assistant({ params }: { params: PageProps<"/t/[tenant]/assistant"
       <Card>
         <CardContent className="space-y-6 p-6 sm:p-8">
           <div className="flex items-start gap-4">
-            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-700 text-white"><Sparkles className="size-6" aria-hidden /></span>
+            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-white"><Sparkles className="size-6" aria-hidden /></span>
             <div className="space-y-1">
               <h2 className="text-lg font-semibold">Ask your business anything</h2>
               <p className="text-sm text-ink-600">Plain-language answers from your own sales, menu, orders, stock and customer data. Tamil and Tanglish work too.</p>

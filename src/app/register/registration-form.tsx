@@ -50,7 +50,7 @@ export function RegistrationForm({ plans, defaultPlan, rootDomain }: { plans: Pl
           hint={slugStatus === "available" ? <span className="inline-flex items-center gap-1 text-brand-700"><CheckCircle2 className="size-3.5" />Available</span>
             : slugStatus === "taken" ? <span className="text-danger-600">Already taken</span>
             : `Your customers will order at ${slug || "your-cafe"}.${rootDomain}`}>
-          <div className="flex items-center rounded-lg border border-ink-100 bg-white focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
+          <div className="flex items-center rounded-lg border border-ink-100 bg-surface focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
             <input id="slug" name="slug" required value={slug} aria-invalid={!!state.errors?.slug || slugStatus === "taken"}
               onChange={(e) => { setSlugTouched(true); setSlug(e.target.value.toLowerCase()); setSlugStatus("idle"); }}
               onBlur={() => slug && check(slug)}

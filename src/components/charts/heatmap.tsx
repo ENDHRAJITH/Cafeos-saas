@@ -39,7 +39,7 @@ export function Heatmap({ rows, cols, cells, title }: {
                         onPointerEnter={() => setActive(k)} onPointerLeave={() => setActive(null)} onFocus={() => setActive(k)} onBlur={() => setActive(null)}
                         className={cn("h-7 w-7 rounded outline-none ring-ink-900 focus-visible:ring-2", RAMP[level(cell?.value ?? 0)], active === k && "ring-2")} />
                       {active === k && (
-                        <div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-xs text-white shadow">
+                        <div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-xs text-ink-50 shadow">
                           <p className="font-semibold tabular-nums">{cell?.display ?? "No orders"}</p>
                           <p className="text-ink-300">{r} · {c.label}</p>
                         </div>

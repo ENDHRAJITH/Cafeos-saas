@@ -106,12 +106,12 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
       <div className="flex flex-wrap items-center gap-2">
         {branches.length > 1 && branches.map((b) => (
           <Link key={b.id} href={`/t/${slug}/orders?b=${b.id}`}
-            className={cn("rounded-full px-3 py-1 text-sm", b.id === branch.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>{b.name}</Link>
+            className={cn("rounded-full px-3 py-1 text-sm", b.id === branch.id ? "bg-primary text-white" : "bg-cream-100 text-brand-800")}>{b.name}</Link>
         ))}
         <nav className="ml-auto flex gap-1 rounded-lg bg-ink-50 p-1 text-sm" aria-label="Order lists">
           {(["active", "done"] as const).map((v) => (
             <Link key={v} href={`/t/${slug}/orders${qs(v)}`} aria-current={view === v ? "page" : undefined}
-              className={cn("rounded-md px-3 py-1", view === v ? "bg-white font-medium shadow-sm" : "text-ink-500")}>
+              className={cn("rounded-md px-3 py-1", view === v ? "bg-surface font-medium shadow-sm" : "text-ink-500")}>
               {v === "active" ? `Open${waiting ? ` · ${waiting} new` : ""}` : "Finished (24 h)"}
             </Link>
           ))}

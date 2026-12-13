@@ -29,7 +29,7 @@ export function UpiPay({ uri, qrSvg, amount, payeeName, vpa, retry, claim }: Pro
           </p>
         )}
       </div>
-      <a href={uri} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-700 font-semibold text-white hover:bg-brand-800">
+      <a href={uri} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-white hover:bg-primary-hover">
         <Smartphone className="size-5" aria-hidden /> Open UPI app
       </a>
       <details className="text-sm">

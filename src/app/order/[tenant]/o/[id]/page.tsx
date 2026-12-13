@@ -14,6 +14,7 @@ import { qrSvg } from "@/lib/qr";
 import { buildUpiUri, isValidVpa } from "@/domain/payments/upi";
 import { claimUpiPaid } from "./actions";
 import { UpiPay } from "./upi-pay";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
 
@@ -101,7 +102,8 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const where = o.restaurant_tables ? `Table ${o.restaurant_tables.label}` : o.order_type === "takeaway" ? "Takeaway" : "Counter";
 
   return (
-    <main className="min-h-screen bg-cream-50 px-4 py-6">
+    <main className="relative min-h-screen bg-cream-50 px-4 py-6">
+      <ThemeToggle className="absolute right-2 top-2" />
       <div className="mx-auto max-w-lg space-y-4">
         <AutoRefresh active={!final || o.payment_status === "pending"} seconds={10} />
         <header className="text-center">
@@ -110,7 +112,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
           <p className="text-sm text-ink-500">{where}{o.customer_name ? ` · ${o.customer_name}` : ""}</p>
         </header>
 
-        <section className="rounded-card bg-white p-5 shadow-card" aria-live="polite">
+        <section className="rounded-card bg-surface p-5 shadow-card" aria-live="polite">
           {cancelled ? (
             <div className="flex items-start gap-3 text-danger-700">
               <XCircle className="size-6 shrink-0" aria-hidden />
@@ -133,7 +135,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
                   const Icon = s.icon;
                   return (
                     <li key={s.key} className="flex items-center gap-3">
-                      <span className={cn("grid size-8 place-items-center rounded-full", done ? "bg-brand-700 text-white" : "bg-ink-50 text-ink-300")}>
+                      <span className={cn("grid size-8 place-items-center rounded-full", done ? "bg-primary text-white" : "bg-ink-50 text-ink-300")}>
                         <Icon className="size-4" aria-hidden />
                       </span>
                       <span className={cn("text-sm", done ? "font-medium text-ink-900" : "text-ink-500", i === step && "font-semibold")}>
@@ -147,7 +149,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
           )}
         </section>
 
-        <section className="rounded-card bg-white p-5 shadow-card">
+        <section className="rounded-card bg-surface p-5 shadow-card">
           <h2 className="mb-2 font-semibold">Items</h2>
           <ul className="divide-y divide-ink-100 text-sm">
             {o.order_items.map((it) => (
@@ -182,14 +184,14 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
         )}
 
         {o.payment_status === "pending" && !cancelled && (
-          <section className="rounded-card bg-white p-5 shadow-card" aria-live="polite">
+          <section className="rounded-card bg-surface p-5 shadow-card" aria-live="polite">
             <p className="flex items-center gap-2 font-semibold"><Clock className="size-5 text-warning-700" aria-hidden /> Checking your payment</p>
             <p className="mt-1 text-sm text-ink-700">Our staff are checking that your UPI payment arrived. This page updates on its own.</p>
           </section>
         )}
 
         {upi && (
-          <section className="rounded-card bg-white p-5 shadow-card">
+          <section className="rounded-card bg-surface p-5 shadow-card">
             <UpiPay uri={upi.uri} qrSvg={upi.svg} amount={money(o.total_minor)} payeeName={upi.payee} vpa={upi.vpa}
               retry={o.payment_status === "failed"} claim={claimUpiPaid.bind(null, slug, o.id, key)} />
           </section>

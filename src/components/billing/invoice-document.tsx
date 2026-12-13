@@ -19,7 +19,7 @@ const d = (iso: string | null) => iso ? new Intl.DateTimeFormat("en-IN", { day: 
 export function InvoiceDocument({ invoice: i, seller: s, buyer: b }: { invoice: InvoiceView; seller: SellerView; buyer: BuyerView }) {
   const m = (v: number) => formatMoney(Number(v), i.currency);
   return (
-    <article className="space-y-6 rounded-xl border border-ink-100 bg-white p-6 text-sm print:border-0 print:p-0">
+    <article className="theme-fixed space-y-6 rounded-xl border border-ink-100 bg-surface p-6 text-sm text-ink-900 print:border-0 print:p-0">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-lg font-semibold text-ink-900">{s.seller_name}</p>

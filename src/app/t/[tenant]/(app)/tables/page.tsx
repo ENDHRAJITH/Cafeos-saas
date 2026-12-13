@@ -58,7 +58,7 @@ async function Tables({ params, searchParams }: Pick<PageProps<"/t/[tenant]/tabl
         <div className="flex flex-wrap gap-2">
           {branches.map((b) => (
             <Link key={b.id} href={`/t/${slug}/tables?b=${b.id}`}
-              className={cn("rounded-full border px-3 py-1 text-sm", b.id === branch.id ? "border-brand-700 bg-brand-700 text-white" : "border-ink-200 bg-white")}>
+              className={cn("rounded-full border px-3 py-1 text-sm", b.id === branch.id ? "border-primary bg-primary text-white" : "border-ink-200 bg-surface")}>
               {b.name}
             </Link>
           ))}

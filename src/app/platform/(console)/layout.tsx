@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { requirePlatformUser } from "@/lib/auth/platform";
 import type { NavSection } from "@/lib/navigation/tenant-nav";
 import { platformSignOut } from "../auth-actions";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const SECTIONS: NavSection[] = [
   { title: "Businesses", items: [
@@ -36,13 +37,13 @@ function Brand() {
 export default function PlatformConsoleLayout({ children }: LayoutProps<"/platform">) {
   return (
     <div className="flex min-h-screen bg-ink-50">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-brand-900 px-3 py-5 md:flex">
+      <aside className="theme-fixed sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-brand-900 px-3 py-5 md:flex">
         <Brand />
         <div className="mt-6 flex-1 overflow-y-auto"><SidebarNav sections={SECTIONS} tone="dark" label="Platform" /></div>
         <p className="px-3 pt-4 text-xs text-brand-200/60"><Activity className="mr-1 inline size-3" />Every action here is audited.</p>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-ink-100 bg-white/90 px-3 backdrop-blur md:justify-end md:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-ink-100 bg-surface/90 px-3 backdrop-blur md:justify-end md:px-8">
           <div className="flex items-center gap-2 md:hidden">
             <MobileDrawer label="Platform menu" tone="dark">
               <div className="mb-5"><Brand /></div>
@@ -50,7 +51,10 @@ export default function PlatformConsoleLayout({ children }: LayoutProps<"/platfo
             </MobileDrawer>
             <span className="text-sm font-semibold">Platform console</span>
           </div>
-          <Suspense fallback={<Skeleton className="h-8 w-40" />}><UserMenu /></Suspense>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <Suspense fallback={<Skeleton className="h-8 w-40" />}><UserMenu /></Suspense>
+          </div>
         </header>
         <main className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>

@@ -43,7 +43,7 @@ export function EnrollPanel() {
   }
   return (
     <div className="grid gap-5">
-      <div className="grid place-items-center rounded-lg border border-ink-100 bg-white p-4">
+      <div className="grid place-items-center rounded-lg border border-ink-100 bg-surface p-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- data: URI SVG from Supabase Auth */}
         <img src={enrollment.qr} alt="QR code for your authenticator app" width={176} height={176} className="size-44" />
       </div>

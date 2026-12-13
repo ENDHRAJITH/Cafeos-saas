@@ -42,19 +42,19 @@ export function ReportFilters({ slug, kind, scope }: { slug: string; kind: Repor
           <nav aria-label="Date range" className="flex flex-wrap gap-2 text-sm">
             {(Object.keys(RANGE_PRESETS) as RangePreset[]).map((p) => (
               <Link key={p} href={`${path}?preset=${p}${branchQ}`} aria-current={scope.range.preset === p ? "true" : undefined}
-                className={cn("rounded-full px-3 py-1", scope.range.preset === p ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800 hover:bg-cream-200")}>
+                className={cn("rounded-full px-3 py-1", scope.range.preset === p ? "bg-primary text-white" : "bg-cream-100 text-brand-800 hover:bg-cream-200")}>
                 {RANGE_PRESETS[p]}
               </Link>
             ))}
           </nav>
           <form action={path} className="flex flex-wrap items-end gap-2 text-sm">
             <label className="space-y-1"><span className="block text-xs text-ink-500">From</span>
-              <input type="date" name="from" defaultValue={scope.range.from} max={scope.today} className="h-9 rounded-md border border-ink-200 bg-white px-2" /></label>
+              <input type="date" name="from" defaultValue={scope.range.from} max={scope.today} className="h-9 rounded-md border border-ink-200 bg-surface px-2" /></label>
             <label className="space-y-1"><span className="block text-xs text-ink-500">To</span>
-              <input type="date" name="to" defaultValue={scope.range.to} max={scope.today} className="h-9 rounded-md border border-ink-200 bg-white px-2" /></label>
+              <input type="date" name="to" defaultValue={scope.range.to} max={scope.today} className="h-9 rounded-md border border-ink-200 bg-surface px-2" /></label>
             {scope.branches.length > 1 && (
               <label className="space-y-1"><span className="block text-xs text-ink-500">Branch</span>
-                <select name="branch" defaultValue={scope.branchId ?? ""} className="h-9 rounded-md border border-ink-200 bg-white px-2">
+                <select name="branch" defaultValue={scope.branchId ?? ""} className="h-9 rounded-md border border-ink-200 bg-surface px-2">
                   <option value="">All branches</option>
                   {scope.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select></label>

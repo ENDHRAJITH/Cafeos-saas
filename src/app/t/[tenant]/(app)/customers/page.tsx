@@ -88,12 +88,12 @@ async function Customers({ params, searchParams }: Pick<PageProps<"/t/[tenant]/c
           <span className="relative block">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-400" aria-hidden />
             <input name="q" defaultValue={raw} inputMode="search" placeholder="98765 43210 or Priya"
-              className="h-10 w-full rounded-md border border-ink-200 bg-white pr-3 pl-9 text-sm focus:border-brand-500 focus:outline-none" />
+              className="h-10 w-full rounded-md border border-ink-200 bg-surface pr-3 pl-9 text-sm focus:border-brand-500 focus:outline-none" />
           </span>
         </label>
         <label>
           <span className="mb-1 block text-sm font-medium text-ink-700">Sort</span>
-          <select name="sort" defaultValue={sort} className="h-10 rounded-md border border-ink-200 bg-white px-2 text-sm">
+          <select name="sort" defaultValue={sort} className="h-10 rounded-md border border-ink-200 bg-surface px-2 text-sm">
             <option value="recent">Last order</option><option value="visits">Most visits</option>
             <option value="spent">Most spent</option><option value="new">Newest</option>
           </select>

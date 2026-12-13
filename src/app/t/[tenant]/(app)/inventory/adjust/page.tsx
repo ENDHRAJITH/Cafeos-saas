@@ -46,7 +46,7 @@ async function Adjust({ params, searchParams }: Pick<PageProps<"/t/[tenant]/inve
       <nav className="flex flex-wrap gap-2 text-sm">
         {(Object.keys(ADJUSTMENT_KINDS) as AdjustmentKind[]).map((k) => (
           <Link key={k} href={`/t/${slug}/inventory/adjust?kind=${k}&branch=${branch.id}`}
-            className={k === kind ? "rounded-full bg-brand-700 px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{ADJUSTMENT_KINDS[k]}</Link>
+            className={k === kind ? "rounded-full bg-primary px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{ADJUSTMENT_KINDS[k]}</Link>
         ))}
       </nav>
       {ingredients.length === 0 ? (

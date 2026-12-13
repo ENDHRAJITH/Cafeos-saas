@@ -10,12 +10,14 @@ import { getPlatformIdentity } from "@/lib/auth/platform";
 import { controlPlaneSession } from "@/lib/supabase/control-plane";
 import { platformSignOut } from "../auth-actions";
 import { CodeForm, EnrollPanel } from "./mfa-forms";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Two-step verification" };
 
 export default function PlatformMfaPage() {
   return (
-    <main className="grid min-h-screen place-items-center bg-brand-900 px-4 py-10">
+    <main className="relative grid min-h-screen place-items-center bg-deep px-4 py-10">
+      <ThemeToggle tone="dark" className="absolute right-3 top-3" />
       <div className="w-full max-w-sm space-y-6">
         <Logo inverted className="justify-center" />
         <Card>

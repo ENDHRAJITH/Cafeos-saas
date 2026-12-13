@@ -61,10 +61,10 @@ async function Recipe({ params, searchParams }: Pick<PageProps<"/t/[tenant]/inve
         description={sizes.length && !variant ? "This recipe is used for every size unless a size has its own." : "Quantities for one portion (or for the yield below)."} />
       {sizes.length > 0 && (
         <nav className="flex flex-wrap gap-2 text-sm">
-          <Link href={`/t/${slug}/inventory/recipes/${p.id}`} className={!variant ? "rounded-full bg-brand-700 px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>All sizes</Link>
+          <Link href={`/t/${slug}/inventory/recipes/${p.id}`} className={!variant ? "rounded-full bg-primary px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>All sizes</Link>
           {sizes.map((v) => (
             <Link key={v.id} href={`/t/${slug}/inventory/recipes/${p.id}?variant=${v.id}`}
-              className={variant?.id === v.id ? "rounded-full bg-brand-700 px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{v.name} only</Link>
+              className={variant?.id === v.id ? "rounded-full bg-primary px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{v.name} only</Link>
           ))}
         </nav>
       )}

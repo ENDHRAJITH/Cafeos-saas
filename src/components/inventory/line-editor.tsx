@@ -13,7 +13,7 @@ export type LineRow = { key: string; poItemId?: string; ingredientId: string; qt
 const LABEL: Record<LineColumn, string> = {
   qty: "Quantity", unit: "Unit", cost: "Price / unit (₹)", tax: "Tax %", reason: "Reason", wastage: "Wastage %", batch: "Batch", expiry: "Expiry",
 };
-const input = "h-9 w-full rounded-md border border-ink-200 bg-white px-2 text-sm outline-none focus:border-brand-500 disabled:bg-ink-50";
+const input = "h-9 w-full rounded-md border border-ink-200 bg-surface px-2 text-sm outline-none focus:border-brand-500 disabled:bg-ink-50";
 let seq = 0;
 const newKey = () => `r${++seq}`;
 

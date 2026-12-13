@@ -21,7 +21,7 @@ function ReasonForm({ id, action: bound, openLabel, submitLabel, keepLabel, labe
     <form action={action} className="w-full space-y-2 rounded-lg bg-ink-50 p-3">
       <label htmlFor={id} className="block text-xs font-medium">{label}</label>
       <input id={id} name="reason" required maxLength={300} placeholder={placeholder}
-        className="h-9 w-full rounded-md border border-ink-100 bg-white px-2 text-sm" />
+        className="h-9 w-full rounded-md border border-ink-100 bg-surface px-2 text-sm" />
       {(state.errors?.reason?.[0] || state.message) && (
         <p role="alert" className={state.ok ? "text-xs text-brand-700" : "text-xs text-danger-600"}>{state.errors?.reason?.[0] ?? state.message}</p>
       )}

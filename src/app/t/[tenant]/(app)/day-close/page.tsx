@@ -57,13 +57,13 @@ async function DayClose({ params, searchParams }: Pick<PageProps<"/t/[tenant]/da
       <div className="flex flex-wrap items-center gap-2">
         {branches.length > 1 && branches.map((x) => (
           <Link key={x.id} href={`/t/${slug}/day-close?b=${x.id}`}
-            className={cn("rounded-full px-3 py-1 text-sm", x.id === branch.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>{x.name}</Link>
+            className={cn("rounded-full px-3 py-1 text-sm", x.id === branch.id ? "bg-primary text-white" : "bg-cream-100 text-brand-800")}>{x.name}</Link>
         ))}
         <form className="ml-auto flex items-center gap-2 text-sm" action={`/t/${slug}/day-close`}>
           <input type="hidden" name="b" value={branch.id} />
           <label htmlFor="date" className="text-ink-500">Business day</label>
           <input id="date" type="date" name="date" defaultValue={date} max={today} className="h-9 rounded-md border border-ink-100 px-2" />
-          <button className="h-9 rounded-md border border-ink-100 bg-white px-3">Show</button>
+          <button className="h-9 rounded-md border border-ink-100 bg-surface px-3">Show</button>
         </form>
       </div>
 

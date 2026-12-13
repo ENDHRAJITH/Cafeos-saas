@@ -5,6 +5,7 @@ import { PageSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { FormShell, TextField } from "@/components/form-kit";
+import { ThemePicker } from "@/components/theme-toggle";
 import { requireStaff } from "@/lib/auth/tenant";
 import { setOwnPin } from "../staff/actions";
 
@@ -26,6 +27,13 @@ async function Account({ params }: { params: PageProps<"/t/[tenant]/account">["p
       <Card>
         <CardHeader><CardTitle>{ctx.displayName}</CardTitle><CardDescription>{ctx.email} · {ctx.role.name}</CardDescription></CardHeader>
         <CardContent><Link href={`/t/${slug}/set-password`} className={buttonVariants({ variant: "secondary" })}>Change password</Link></CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+          <CardDescription>Dark mode is easier on the eyes at night. Auto follows this device&apos;s setting. Saved on this device only.</CardDescription>
+        </CardHeader>
+        <CardContent><ThemePicker /></CardContent>
       </Card>
       <Card>
         <CardHeader>

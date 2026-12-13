@@ -117,7 +117,7 @@ async function Sales({ params, searchParams }: PageProps<"/t/[tenant]/reports">)
                     </CardContent>
                   </Card>
                 )}
-                <details className="rounded-lg border border-ink-100 bg-white">
+                <details className="rounded-lg border border-ink-100 bg-surface">
                   <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-800">Daily table</summary>
                   <Table>
                     <THead><TR><TH>Day</TH><TH className="text-right">Orders</TH><TH className="text-right">Sales</TH></TR></THead>

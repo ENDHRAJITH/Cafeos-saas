@@ -57,7 +57,7 @@ async function Hours({ params, searchParams }: PageProps<"/t/[tenant]/reports/ho
                     cells={r.cells.map((c) => ({ row: ROW_ORDER.indexOf(c.dow), col: c.hour, value: c.orders, display: `${c.orders} orders · ${m(c.total_minor)}` }))} />
                 </CardContent>
               </Card>
-              <details className="rounded-lg border border-ink-100 bg-white">
+              <details className="rounded-lg border border-ink-100 bg-surface">
                 <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-800">Table</summary>
                 <Table>
                   <THead><TR><TH>Hour</TH><TH className="text-right">Orders</TH><TH className="text-right">Sales</TH></TR></THead>

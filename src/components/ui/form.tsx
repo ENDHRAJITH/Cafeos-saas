@@ -2,7 +2,7 @@ import type { InputHTMLAttributes, LabelHTMLAttributes, ReactNode, SelectHTMLAtt
 import { cn } from "@/lib/utils";
 
 const field =
-  "w-full rounded-lg border border-ink-100 bg-white px-3 text-sm text-ink-900 placeholder:text-ink-300 shadow-xs transition-colors focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-invalid:border-danger-600 aria-invalid:ring-danger-50 disabled:bg-ink-50";
+  "w-full rounded-lg border border-ink-100 bg-surface px-3 text-sm text-ink-900 placeholder:text-ink-300 shadow-xs transition-colors focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-invalid:border-danger-600 aria-invalid:ring-danger-50 disabled:bg-ink-50";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(field, "h-10", className)} {...props} />;

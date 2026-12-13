@@ -175,3 +175,12 @@ tests/
 | Composite FKs `(tenant_id, id)` | DB rejects cross-tenant references even with a bug in app code | Wider indexes |
 | Secrets encrypted in app (AES-GCM, AAD = owner+name) | Works on any Postgres; a ciphertext moved to another row fails to decrypt | Key rotation is a re-encrypt job |
 | Shadcn-style components written by hand | Registry not reachable from build env | Same API; regenerate later if wanted |
+
+## Light and dark theme
+
+- Colours are design tokens in `src/app/globals.css`. Dark ("night") mode only re-assigns those tokens on `html.dark`, so pages need no per-page dark styles.
+- Use the semantic tokens for anything that must look different in dark mode: `bg-surface` (cards, panels, headers), `bg-primary` / `hover:bg-primary-hover` (solid primary buttons and selected chips), `bg-danger-solid` (solid destructive buttons, urgent badges), `bg-deep` (full-bleed brand backgrounds). `text-white` stays white in both themes, so it is safe on photos and on solid buttons.
+- Areas that are dark by design (platform sidebar, sign-in brand panel, TV ready display) and paper-like areas (receipt, invoice) carry the `theme-fixed` class, which restores the light tokens inside them.
+- The choice is Light, Dark or Auto (follows the device, e.g. scheduled night mode). It is stored per device in `localStorage` (`cafeos-theme`), never on the server: a cookie would make every page dynamic. A small script in the root layout `<head>` (`src/lib/theme.ts`) applies it before the first paint, so there is no white flash. Toggle: header icon on every surface; full picker under **Account → Appearance**.
+- Printing always uses the light palette (the dark tokens are inside `@media screen`).
+- For one-off tweaks, the `dark:` variant is available (`@custom-variant dark` in `globals.css`).

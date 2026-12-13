@@ -117,8 +117,8 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
       {quick.length > 0 && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {quick.map(({ href, label, hint, icon: Icon }) => (
-            <Link key={href} href={href} className="group flex items-center gap-3 rounded-card border border-ink-100 bg-white p-4 shadow-card transition hover:border-brand-200 hover:shadow-md">
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700 group-hover:bg-brand-700 group-hover:text-white"><Icon className="size-5" aria-hidden /></span>
+            <Link key={href} href={href} className="group flex items-center gap-3 rounded-card border border-ink-100 bg-surface p-4 shadow-card transition hover:border-brand-200 hover:shadow-md">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700 group-hover:bg-primary group-hover:text-white"><Icon className="size-5" aria-hidden /></span>
               <span className="min-w-0">
                 <span className="block font-medium text-ink-900">{label}</span>
                 <span className="block truncate text-xs text-ink-500">{hint}</span>

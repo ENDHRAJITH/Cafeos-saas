@@ -63,7 +63,7 @@ async function Kitchen({ params, searchParams }: Pick<PageProps<"/t/[tenant]/kit
           <div className="flex items-center gap-2">
             <NewTicketChime ids={tickets.filter((t) => t.status === "confirmed").map((t) => t.order_id)} />
             <Link href={`/t/${slug}/display?b=${branch.id}`} target="_blank"
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-ink-100 bg-white px-3 text-sm hover:bg-ink-50">
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-ink-100 bg-surface px-3 text-sm hover:bg-ink-50">
               <Monitor className="size-4" aria-hidden />Customer display
             </Link>
           </div>
@@ -71,15 +71,15 @@ async function Kitchen({ params, searchParams }: Pick<PageProps<"/t/[tenant]/kit
       <div className="flex flex-wrap items-center gap-2">
         {branches.length > 1 && branches.map((b) => (
           <Link key={b.id} href={`/t/${slug}/kitchen?b=${b.id}`}
-            className={cn("rounded-full px-3 py-1 text-sm", b.id === branch.id ? "bg-brand-700 text-white" : "bg-cream-100 text-brand-800")}>{b.name}</Link>
+            className={cn("rounded-full px-3 py-1 text-sm", b.id === branch.id ? "bg-primary text-white" : "bg-cream-100 text-brand-800")}>{b.name}</Link>
         ))}
         {(stations ?? []).length > 0 && (
           <nav aria-label="Stations" className="flex flex-wrap gap-1 rounded-lg bg-ink-50 p-1 text-sm">
             <Link href={link({ station: null })} aria-current={!station ? "page" : undefined}
-              className={cn("rounded-md px-3 py-1", !station ? "bg-white font-medium shadow-sm" : "text-ink-500")}>All stations</Link>
+              className={cn("rounded-md px-3 py-1", !station ? "bg-surface font-medium shadow-sm" : "text-ink-500")}>All stations</Link>
             {(stations ?? []).map((s) => (
               <Link key={s.id} href={link({ station: s.id })} aria-current={station?.id === s.id ? "page" : undefined}
-                className={cn("rounded-md px-3 py-1", station?.id === s.id ? "bg-white font-medium shadow-sm" : "text-ink-500")}>{s.name}</Link>
+                className={cn("rounded-md px-3 py-1", station?.id === s.id ? "bg-surface font-medium shadow-sm" : "text-ink-500")}>{s.name}</Link>
             ))}
           </nav>
         )}
@@ -90,7 +90,7 @@ async function Kitchen({ params, searchParams }: Pick<PageProps<"/t/[tenant]/kit
           const list = tickets.filter((t) => (col.statuses as string[]).includes(t.status));
           return (
             <section key={col.key} aria-label={col.title} className="space-y-3 rounded-card bg-ink-50/60 p-3">
-              <h2 className="flex items-center justify-between font-semibold">{col.title}<span className="rounded-full bg-white px-2 text-sm">{list.length}</span></h2>
+              <h2 className="flex items-center justify-between font-semibold">{col.title}<span className="rounded-full bg-surface px-2 text-sm">{list.length}</span></h2>
               {list.length === 0 && <p className="py-6 text-center text-sm text-ink-500">Nothing here.</p>}
               {list.map((t) => {
                 const age = ticketAge(t.status === "ready" ? t.ready_at : t.confirmed_at, now);
@@ -98,13 +98,13 @@ async function Kitchen({ params, searchParams }: Pick<PageProps<"/t/[tenant]/kit
                 const allowed = next && ctx.can(next.to === "completed" ? "orders.update_status" : "kitchen.update");
                 return (
                   <article key={t.order_id} aria-label={`Ticket ${t.order_number}`}
-                    className={cn("rounded-lg border-2 bg-white p-3 shadow-sm",
+                    className={cn("rounded-lg border-2 bg-surface p-3 shadow-sm",
                       t.status === "ready" ? "border-brand-600" : age.level === "late" ? "border-danger-600" : age.level === "warn" ? "border-warning-600" : "border-transparent")}>
                     <header className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xl font-bold">#{t.order_number}</p>
                         <p className="text-sm text-ink-700">{t.table_label ? `Table ${t.table_label}` : t.order_type === "takeaway" ? "Takeaway" : t.order_type === "dine_in" ? "Dine-in" : "Counter"}
-                          {t.priority && <span className="ml-2 rounded bg-danger-600 px-1.5 text-xs font-semibold text-white">PRIORITY</span>}</p>
+                          {t.priority && <span className="ml-2 rounded bg-danger-solid px-1.5 text-xs font-semibold text-white">PRIORITY</span>}</p>
                       </div>
                       <span className={cn("rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums",
                         t.status === "ready" ? "bg-brand-50 text-brand-800" : age.level === "late" ? "bg-danger-50 text-danger-700" : age.level === "warn" ? "bg-warning-50 text-warning-800" : "bg-ink-50 text-ink-700")}

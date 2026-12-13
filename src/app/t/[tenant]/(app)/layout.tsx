@@ -9,6 +9,7 @@ import { requireStaff, type StaffContext } from "@/lib/auth/tenant";
 import { isControlPlaneConfigured } from "@/lib/env";
 import { tenantNav } from "@/lib/navigation/tenant-nav";
 import { tenantSignOut } from "../auth-actions";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
  * Cafe workspace shell: grouped sidebar on desktop, a slide-in drawer on
@@ -18,13 +19,16 @@ import { tenantSignOut } from "../auth-actions";
 export default function TenantAppLayout({ children, params }: LayoutProps<"/t/[tenant]">) {
   return (
     <div className="flex min-h-screen bg-cream-50">
-      <Suspense fallback={<aside className="hidden w-64 shrink-0 border-r border-ink-100 bg-white md:block print:hidden" />}>
+      <Suspense fallback={<aside className="hidden w-64 shrink-0 border-r border-ink-100 bg-surface md:block print:hidden" />}>
         <Sidebar params={params} />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-ink-100 bg-white/90 px-3 backdrop-blur md:justify-end md:px-8 print:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-ink-100 bg-surface/90 px-3 backdrop-blur md:justify-end md:px-8 print:hidden">
           <Suspense fallback={<div className="size-10 md:hidden" />}><MobileNav params={params} /></Suspense>
-          <Suspense fallback={<Skeleton className="h-9 w-40" />}><UserMenu params={params} /></Suspense>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <Suspense fallback={<Skeleton className="h-9 w-40" />}><UserMenu params={params} /></Suspense>
+          </div>
         </header>
         <main className="flex-1 px-4 py-6 md:px-8 md:py-8 print:p-0">{children}</main>
       </div>
@@ -43,7 +47,7 @@ function sections(ctx: StaffContext, slug: string) {
 function TenantBadge({ name }: { name: string }) {
   return (
     <div className="flex items-center gap-3 px-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-700 text-sm font-semibold text-white" aria-hidden>{initials(name)}</span>
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-sm font-semibold text-white" aria-hidden>{initials(name)}</span>
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-ink-900">{name}</p>
         <p className="text-xs text-ink-500">CafeOS workspace</p>
@@ -56,7 +60,7 @@ async function Sidebar({ params }: { params: LayoutProps<"/t/[tenant]">["params"
   const { tenant: slug } = await params;
   const ctx = await requireStaff(slug);
   return (
-    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-ink-100 bg-white md:flex print:hidden">
+    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-ink-100 bg-surface md:flex print:hidden">
       <div className="border-b border-ink-100 py-3"><TenantBadge name={ctx.tenant.displayName} /></div>
       <div className="flex-1 overflow-y-auto px-3 py-4"><SidebarNav sections={sections(ctx, slug)} label="Workspace" /></div>
     </aside>

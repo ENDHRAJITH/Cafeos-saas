@@ -32,13 +32,13 @@ export function BarChart({ data, title, height = 200, labelEvery }: {
                 onPointerEnter={() => setActive(i)} onPointerLeave={() => setActive(null)} onFocus={() => setActive(i)} onBlur={() => setActive(null)}
                 className="group flex h-full min-w-0 flex-1 items-end outline-none">
                 <div className={cn("w-full rounded-t bg-brand-500 transition-colors group-hover:bg-brand-600 group-focus-visible:bg-brand-700",
-                  active === i && "bg-brand-700")} style={{ height: `${h}%` }} />
+                  active === i && "bg-primary")} style={{ height: `${h}%` }} />
               </div>
             );
           })}
         </div>
         {a && active !== null && (
-          <div id={id} role="tooltip" className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-xs text-white shadow"
+          <div id={id} role="tooltip" className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-xs text-ink-50 shadow"
             style={{ left: `${((active + 0.5) / data.length) * 100}%` }}>
             <p className="font-semibold tabular-nums">{a.display}</p>
             <p className="text-ink-300">{a.label}{a.detail ? ` · ${a.detail}` : ""}</p>

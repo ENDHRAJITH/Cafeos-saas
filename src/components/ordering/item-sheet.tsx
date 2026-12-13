@@ -21,9 +21,9 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
   }, []);
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink-900/40 sm:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-2xl bg-white outline-none sm:rounded-2xl">
+        className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-2xl bg-surface outline-none sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-ink-100 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
           <button type="button" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-ink-50" aria-label="Close"><X className="size-5" /></button>

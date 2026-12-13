@@ -9,6 +9,7 @@ import { FEATURES, INFRASTRUCTURE_LABEL, isFeatureKey } from "@/domain/plans/fea
 import { formatMoney } from "@/domain/money";
 import { getPublicPlans } from "@/lib/plans";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const PILLARS = [
   { icon: QrCode, title: "QR ordering", body: "Table, takeaway and counter QR codes open your branded menu. Prices are always verified on the server." },
@@ -21,22 +22,23 @@ const PILLARS = [
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex min-h-screen flex-col bg-surface">
       <header className="border-b border-ink-100">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Logo />
-          <nav className="flex items-center gap-2">
-            <Link href="/platform/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>Platform sign in</Link>
-            <Link href="/register" className={buttonVariants({ size: "sm" })}>Register your cafe</Link>
+          <nav className="flex items-center gap-1 sm:gap-2">
+            <ThemeToggle />
+            <Link href="/platform/login" className={buttonVariants({ variant: "ghost", size: "sm" })}><span className="hidden sm:inline">Platform sign in</span><span className="sm:hidden">Sign in</span></Link>
+            <Link href="/register" className={buttonVariants({ size: "sm" })}><span className="hidden sm:inline">Register your cafe</span><span className="sm:hidden">Register</span></Link>
           </nav>
         </div>
       </header>
 
       <main className="flex-1">
-        <section className="bg-gradient-to-b from-cream-100 to-white">
+        <section className="bg-gradient-to-b from-cream-100 to-surface">
           <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 lg:grid-cols-[1.2fr_1fr] lg:items-center">
             <div className="space-y-6">
-              <p className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-200">
+              <p className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-200">
                 <ShieldCheck className="size-3.5" aria-hidden /> Your data stays yours: isolated per business
               </p>
               <h1 className="text-4xl font-semibold leading-tight tracking-tight text-ink-900 sm:text-5xl">
@@ -54,7 +56,7 @@ export default function Home() {
               <p className="text-sm font-medium text-ink-500">How an order flows</p>
               {["Customer scans the table QR", "Pays by UPI, card or at the counter", "Payment verified on our server", "Kitchen accepts and prepares", "Customer notified when ready"].map((s, i) => (
                 <div key={s} className="flex items-center gap-3 text-sm">
-                  <span className="grid size-6 place-items-center rounded-full bg-brand-700 text-xs font-semibold text-white">{i + 1}</span>
+                  <span className="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-white">{i + 1}</span>
                   {s}
                 </div>
               ))}

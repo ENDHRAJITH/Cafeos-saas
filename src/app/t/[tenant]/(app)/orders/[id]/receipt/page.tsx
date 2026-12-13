@@ -71,7 +71,7 @@ async function Receipt({ params }: { params: PageProps<"/t/[tenant]/orders/[id]/
         <Link href={`/t/${slug}/orders`} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" />Orders</Link>
         <PrintButton />
       </div>
-      <article className="mx-auto w-full max-w-[80mm] bg-white p-4 font-mono text-[12px] leading-snug text-black shadow-card print:max-w-none print:p-0 print:shadow-none" aria-label="Receipt">
+      <article className="theme-fixed mx-auto w-full max-w-[80mm] bg-white p-4 font-mono text-[12px] leading-snug text-black shadow-card print:max-w-none print:p-0 print:shadow-none" aria-label="Receipt">
         <header className="text-center">
           <h1 className="text-base font-bold">{profile?.display_name ?? ctx.tenant.displayName}</h1>
           {profile?.legal_name && <p>{profile.legal_name}</p>}

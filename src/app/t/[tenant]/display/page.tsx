@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Order status display", robots: { ind
  */
 export default function DisplayPage({ params, searchParams }: PageProps<"/t/[tenant]/display">) {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-ink-900" />}>
+    <Suspense fallback={<main className="theme-fixed min-h-screen bg-ink-900" />}>
       <Display params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -40,7 +40,7 @@ async function Display({ params, searchParams }: Pick<PageProps<"/t/[tenant]/dis
     .sort((a, b) => (b.ready_at ?? "").localeCompare(a.ready_at ?? ""));
 
   return (
-    <main className="grid min-h-screen grid-cols-2 bg-ink-900 text-white">
+    <main className="theme-fixed grid min-h-screen grid-cols-2 bg-ink-900 text-white">
       <AutoRefresh active seconds={5} />
       <section aria-label="Preparing" className="border-r border-white/10 p-8">
         <h1 className="mb-6 text-3xl font-semibold text-white/70">Preparing</h1>

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AlertTriangle, IndianRupee, ReceiptText, Timer } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -79,14 +79,12 @@ async function Billing({ searchParams }: PageProps<"/platform/billing">) {
       <Card>
         <CardHeader>
           <CardTitle>Invoices</CardTitle>
-          <CardDescription>
-            <nav className="mt-2 flex flex-wrap gap-2" aria-label="Invoice filter">
+          <nav className="mt-2 flex flex-wrap gap-2 text-sm" aria-label="Invoice filter">
               {Object.entries(FILTERS).map(([k, label]) => (
                 <Link key={k} href={`/platform/billing?status=${k}`} aria-current={filter === k ? "true" : undefined}
-                  className={filter === k ? "rounded-full bg-brand-700 px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{label}</Link>
+                  className={filter === k ? "rounded-full bg-primary px-3 py-1 text-white" : "rounded-full bg-cream-100 px-3 py-1 text-brand-800"}>{label}</Link>
               ))}
-            </nav>
-          </CardDescription>
+          </nav>
         </CardHeader>
         {invoices?.length ? (
           <Table>
