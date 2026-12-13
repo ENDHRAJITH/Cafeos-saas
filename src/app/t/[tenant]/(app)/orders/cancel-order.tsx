@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/validation/tenant";
-import { cancelOrder, rejectPaymentClaim } from "./actions";
+import { cancelOrder, refundOnlinePayment, rejectPaymentClaim } from "./actions";
 
 type ReasonFormProps = {
   id: string;
@@ -43,4 +43,54 @@ export function CancelOrder({ slug, orderId }: { slug: string; orderId: string }
 export function RejectPaymentClaim({ slug, orderId }: { slug: string; orderId: string }) {
   return <ReasonForm id={`claim-${orderId}`} action={rejectPaymentClaim.bind(null, slug, orderId)} openLabel="Not received"
     submitLabel="Mark not received" keepLabel="Back" label="What did you find? (kept in the audit log)" placeholder="e.g. No credit in UPI app" />;
+}
+
+function newKey() {
+  return crypto.randomUUID().replace(/-/g, "");
+}
+
+/** Refund (part of) an online payment through Cashfree. */
+export function RefundPayment({ slug, paymentId, remainingMinor, label }: { slug: string; paymentId: string; remainingMinor: number; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(newKey);
+  const [state, action] = useActionState<FormState, FormData>(refundOnlinePayment.bind(null, slug, paymentId), { ok: false });
+  const [seen, setSeen] = useState(state);
+  if (state !== seen) {
+    setSeen(state);
+    if (state.ok) { setKey(newKey()); setOpen(false); }
+  }
+  if (!open) {
+    return (
+      <div className="space-y-1">
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{label}</Button>
+        {state.ok && state.message && <p role="status" className="text-xs text-brand-700">{state.message}</p>}
+      </div>
+    );
+  }
+  const err = (f: string) => state.errors?.[f]?.[0];
+  return (
+    <form action={action} className="w-full space-y-2 rounded-lg bg-ink-50 p-3">
+      <input type="hidden" name="key" value={key} />
+      <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
+        <div>
+          <label htmlFor={`ra-${paymentId}`} className="block text-xs font-medium">Amount (₹)</label>
+          <input id={`ra-${paymentId}`} name="amount" inputMode="decimal" defaultValue={(remainingMinor / 100).toFixed(2)}
+            className="h-9 w-full rounded-md border border-ink-100 bg-surface px-2 text-sm" />
+          {err("amount") && <p className="text-xs text-danger-600">{err("amount")}</p>}
+        </div>
+        <div>
+          <label htmlFor={`rr-${paymentId}`} className="block text-xs font-medium">Reason (kept in the audit log)</label>
+          <input id={`rr-${paymentId}`} name="reason" maxLength={300} placeholder="e.g. Item not available"
+            className="h-9 w-full rounded-md border border-ink-100 bg-surface px-2 text-sm" />
+          {err("reason") && <p className="text-xs text-danger-600">{err("reason")}</p>}
+        </div>
+      </div>
+      {state.message && !state.ok && <p role="alert" className="text-xs text-danger-600">{state.message}</p>}
+      <p className="text-xs text-ink-500">The money goes back to the customer&apos;s original payment method from your Cashfree balance.</p>
+      <div className="flex gap-2">
+        <SubmitButton size="sm" variant="danger" pendingLabel="Sending…">Refund</SubmitButton>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Back</Button>
+      </div>
+    </form>
+  );
 }

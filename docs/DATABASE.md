@@ -136,6 +136,11 @@ returns sales / items / hours / staff / profit as JSON (see `docs/API.md`).
   one open (`created`) UPI claim per order. Customers' references are stored in `payments.customer_reference`.
   Nobody writes `payments` directly: claims, captures and rejections go through `claim_upi_payment`,
   `record_order_payment` and `reject_upi_claim`.
+- **Cashfree (online payments)**: `payment_settings.cashfree_*` (App ID, mode, `cashfree_verified_at`; staff may
+  only toggle `cashfree_enabled`, which needs tested keys). `payments.provider = 'cashfree'` rows are created by
+  `start_gateway_payment` (priced from the order), captured only by `apply_gateway_result` with
+  `verification_source` `provider_fetch`/`webhook`. Refunds: `request_gateway_refund` (staff, `payments.refund`) and
+  `set_refund_result` (server). See PAYMENTS.md.
 - **POS (Phase 5)**: `create_pos_order` is service-role only so prices always come from the server's pricing; it
   switches to the cashier's identity with `app.act_as` and re-checks their permissions. POS orders start `confirmed`
   (straight to the kitchen); counter payments are captured with `verification_source = 'manual'` and must equal the

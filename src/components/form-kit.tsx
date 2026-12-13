@@ -26,7 +26,11 @@ export function FormShell({
   /** Fields and the submit button on one wrapping row. */
   inline?: boolean;
 }) {
-  const [state, formAction] = useActionState(action, { ok: false });
+  // React resets a form after every action, which would wipe what was typed.
+  // Each submit gets a sequence number; the fields remount with it, so they
+  // pick up the values the action returned (or the fresh defaults on success).
+  const [state, formAction] = useActionState<FormState & { seq?: number }, FormData>(
+    async (prev, fd) => ({ ...(await action(prev, fd)), seq: (prev.seq ?? 0) + 1 }), { ok: false });
   const submit = !disabled && !hideSubmit && (
     <div className={cn("flex items-center gap-3", inline ? "pb-0.5" : "pt-1")}>
       <SubmitButton pendingLabel={pendingLabel} variant={inline ? "secondary" : undefined}>{submitLabel}</SubmitButton>
@@ -41,7 +45,7 @@ export function FormShell({
             {state.message ?? "Some fields need attention. Please check the form."}
           </Alert>
         )}
-        <fieldset disabled={disabled} className={inline ? cn("contents", className) : cn("space-y-4", className)}>{children}</fieldset>
+        <fieldset key={state.seq ?? 0} disabled={disabled} className={inline ? cn("contents", className) : cn("space-y-4", className)}>{children}</fieldset>
         {submit}
       </form>
     </FormCtx.Provider>

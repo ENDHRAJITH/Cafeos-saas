@@ -106,13 +106,12 @@ a second order rejected as "Not received", the customer asked to pay again, then
 | Staff "Payment received" / "Not received" | Done | `record_order_payment` / `reject_upi_claim`; `payments.record_manual` + branch access; audited |
 | Record cash / UPI / card at the table | Done | Same RPC; a paid `pending_payment` order is confirmed and goes to the kitchen |
 | Pay later after a rejected claim | Done | "Confirm · pay later" works for `unpaid` and `failed` orders, not while a claim is open |
-| Payment gateway (Razorpay / Cashfree / PhonePe PG) | **Not started** | Schema is provider-shaped (`provider`, `provider_order_id`, `payment_webhooks`). Needs a gateway account, keys in `private.secrets` and a webhook secret |
-| Refunds | **Not started** | Comes with the gateway; cash refunds come with POS (Phase 5) |
+| Payment gateway | **Done: Cashfree, one account per business** | See [PAYMENTS.md](PAYMENTS.md). Stub-tested; not yet run against the real Cashfree sandbox |
+| Refunds | Done for Cashfree payments | Cash refunds are still handled at the counter |
 
 ### Not done in Phase 4 (carried forward)
 
-- Gateway integration: server-created gateway orders, signature verification **plus** a server fetch of the
-  payment, webhooks with dedupe (`payment_webhooks`), refunds and reconciliation.
+- Gateway integration: done later with Cashfree (see PAYMENTS.md). Settlement reconciliation is still open.
 - Some UPI apps limit or refuse fixed-amount payments to **personal** UPI IDs; cafes should use a business
   (merchant) UPI ID. This is a UPI network rule, not something the app can change.
 - Partial / split payments and tips (Phase 5 POS).
@@ -428,6 +427,8 @@ Repeat the test against staging before a big launch.
 - Plan limits are enforced for branches, products, tables and staff. Other limits (orders, storage) are not.
 - Subscription payments are recorded by hand (no gateway yet).
 - Product photo upload has not been run against real Supabase Storage or a real Cloudinary account.
-- Direct UPI payments are verified by staff, not by software. There is no payment gateway yet.
+- Direct UPI payments are verified by staff, not by software. Cashfree online payments are verified by the server
+  but have only been tested against a local stand-in, not Cashfree's real sandbox (see PAYMENTS.md checklist).
+- Cashfree settlements are not reconciled into `payment_reconciliation` yet.
 - Plan downgrades do not remove existing rows above the new limit; they only block new ones.
 - Vercel Cron's minimum interval depends on the Vercel plan.

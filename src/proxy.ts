@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { resolveHost } from "@/domain/tenancy/host";
 import { resolveTenantByHostname, resolveTenantBySlug } from "@/lib/tenancy/resolve";
+import { contentSecurityPolicy } from "@/lib/http/csp";
 
 /**
  * Proxy (formerly middleware) responsibilities:
@@ -19,42 +20,12 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
-  "Content-Security-Policy": contentSecurityPolicy(),
   "Cross-Origin-Opener-Policy": "same-origin",
 };
 
-/**
- * The browser only ever talks to this app (Supabase, Claude, Cloudinary and
- * WhatsApp gateways are called from the server), so connect/form/frame stay
- * on 'self'. script-src keeps 'unsafe-inline' because the App Router streams
- * inline bootstrap scripts and cached pages can't carry a per-request nonce;
- * the rest of the policy (no third-party script origins, no framing, no
- * plugins, no foreign form targets or base URLs) still applies.
- */
-function contentSecurityPolicy(): string {
-  const dev = process.env.NODE_ENV !== "production";
-  const https = (process.env.APP_URL ?? "").startsWith("https://");
-  return [
-    "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
-    "style-src 'self' 'unsafe-inline'",
-    // Menu photos come from Cloudinary or a business's own storage URL.
-    "img-src 'self' data: blob: https:",
-    "font-src 'self' data:",
-    `connect-src 'self'${dev ? " ws: http://localhost:*" : ""}`,
-    "frame-src 'none'",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "manifest-src 'self'",
-    "worker-src 'self' blob:",
-    ...(https ? ["upgrade-insecure-requests"] : []),
-  ].join("; ");
-}
-
-function withHeaders(res: NextResponse) {
+function withHeaders(res: NextResponse, pathname = "/") {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
+  res.headers.set("Content-Security-Policy", contentSecurityPolicy(pathname));
   return res;
 }
 
@@ -128,7 +99,7 @@ export async function proxy(req: NextRequest) {
     console.error(JSON.stringify({ level: "warn", msg: "session refresh failed", path: effectivePath, error: String(err) }));
   }
 
-  return withHeaders(res);
+  return withHeaders(res, effectivePath);
 }
 
 export const config = {

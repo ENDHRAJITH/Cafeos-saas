@@ -12,8 +12,11 @@ import { cn } from "@/lib/utils";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { qrSvg } from "@/lib/qr";
 import { buildUpiUri, isValidVpa } from "@/domain/payments/upi";
-import { claimUpiPaid } from "./actions";
+import { claimUpiPaid, startOnlinePayment } from "./actions";
 import { UpiPay } from "./upi-pay";
+import { OnlinePay } from "./online-pay";
+import { rateLimit } from "@/lib/rate-limit";
+import { loadCashfreeCredentials, syncCashfreeOrder } from "@/lib/payments/gateway";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
@@ -33,7 +36,7 @@ export default function OrderStatusPage({ params, searchParams }: PageProps<"/or
 
 type OrderRow = {
   id: string; order_number: number; status: string; payment_status: string; order_type: string;
-  customer_name: string | null; idempotency_key: string; placed_at: string; total_minor: number; subtotal_minor: number;
+  customer_name: string | null; customer_phone: string | null; idempotency_key: string; placed_at: string; total_minor: number; subtotal_minor: number;
   tax_minor: number; tax_inclusive: boolean; service_charge_minor: number; currency: string; cancel_reason: string | null;
   discount_minor: number; customer_id: string | null; coupons: { name: string } | null;
   branches: { name: string } | null; restaurant_tables: { label: string } | null;
@@ -67,13 +70,44 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const tenant = await resolveTenantBySlug(slug);
   if (!tenant || !isTenantOperational(tenant) || !tenant.dataPlane) return notFound;
   const db = await dataPlaneAdmin(tenant.dataPlane);
-  const { data: o } = await db.from("orders")
-    .select(`id, order_number, status, payment_status, order_type, customer_name, idempotency_key, placed_at, total_minor, subtotal_minor,
+  const load = () => db.from("orders")
+    .select(`id, order_number, status, payment_status, order_type, customer_name, customer_phone, idempotency_key, placed_at, total_minor, subtotal_minor,
       tax_minor, tax_inclusive, service_charge_minor, currency, cancel_reason, discount_minor, customer_id, coupons ( name ),
       branches ( name ), restaurant_tables ( label ), qr_codes ( token, is_active ),
       order_items ( id, product_name, variant_name, quantity, line_subtotal_minor, notes, order_item_addons ( addon_name ) )`)
     .eq("tenant_id", tenant.id).eq("id", id).eq("source", "qr").maybeSingle<OrderRow>();
+  let { data: o } = await load();
   if (!o || !keysMatch(o.idempotency_key, key)) return notFound;
+
+  // Online (Cashfree) attempts. Coming back from Cashfree proves nothing by
+  // itself: the server asks Cashfree what happened before anything changes.
+  const returned = (await searchParams).paid === "1";
+  const { data: attempts } = await db.from("payments")
+    .select("provider_order_id, status, failure_code, checkout_session, created_at")
+    .eq("tenant_id", tenant.id).eq("order_id", o.id).eq("provider", "cashfree").order("created_at", { ascending: false }).limit(5)
+    .returns<{ provider_order_id: string; status: string; failure_code: string | null; checkout_session: string | null; created_at: string }[]>();
+  const open = (attempts ?? []).find((a) => a.status === "created" && a.checkout_session);
+  let checking = false;
+  if (open && ["unpaid", "failed"].includes(o.payment_status)) {
+    checking = returned;
+    if (await rateLimit(`cf-sync:${o.id}`, 1, 4)) {
+      try {
+        const creds = await loadCashfreeCredentials(db, tenant.id);
+        if (creds) {
+          const r = await syncCashfreeOrder(db, tenant.id, creds, open.provider_order_id, "provider_fetch");
+          if (r.result !== "pending") {
+            checking = false;
+            const again = await load();
+            if (again.data) o = again.data;
+          }
+        }
+      } catch (err) {
+        console.error(JSON.stringify({ level: "warn", msg: "cashfree sync on order page failed", tenant: tenant.id, error: String(err) }));
+      }
+    }
+  }
+  const lastAttempt = (attempts ?? [])[0];
+  const onlineFailed = !checking && lastAttempt?.status === "failed" && !["superseded", "create_failed"].includes(lastAttempt.failure_code ?? "");
 
   const money = (m: number) => formatMoney(m, o.currency);
   const cancelled = o.status === "cancelled" || o.status === "refunded";
@@ -81,9 +115,11 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const final = cancelled || o.status === "completed";
   const payable = !cancelled && o.total_minor > 0 && ["unpaid", "failed"].includes(o.payment_status);
   let upi: { uri: string; svg: string; vpa: string; payee: string } | null = null;
+  let online = false;
   if (payable) {
-    const { data: ps } = await db.from("payment_settings").select("upi_enabled, upi_vpa, upi_payee_name")
-      .eq("tenant_id", tenant.id).maybeSingle<{ upi_enabled: boolean; upi_vpa: string | null; upi_payee_name: string | null }>();
+    const { data: ps } = await db.from("payment_settings").select("upi_enabled, upi_vpa, upi_payee_name, cashfree_enabled")
+      .eq("tenant_id", tenant.id).maybeSingle<{ upi_enabled: boolean; upi_vpa: string | null; upi_payee_name: string | null; cashfree_enabled: boolean }>();
+    online = Boolean(ps?.cashfree_enabled);
     if (ps?.upi_enabled && ps.upi_vpa && isValidVpa(ps.upi_vpa)) {
       const payee = ps.upi_payee_name ?? tenant.displayName;
       const uri = buildUpiUri({ vpa: ps.upi_vpa, payeeName: payee, amountMinor: o.total_minor, note: `Order ${o.order_number} ${tenant.displayName}` });
@@ -105,7 +141,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
     <main className="relative min-h-screen bg-cream-50 px-4 py-6">
       <ThemeToggle className="absolute right-2 top-2" />
       <div className="mx-auto max-w-lg space-y-4">
-        <AutoRefresh active={!final || o.payment_status === "pending"} seconds={10} />
+        <AutoRefresh active={!final || o.payment_status === "pending" || checking} seconds={checking ? 4 : 10} />
         <header className="text-center">
           <p className="text-sm text-ink-500">{tenant.displayName} · {o.branches?.name}</p>
           <h1 className="mt-1 text-2xl font-semibold">Order #{o.order_number}</h1>
@@ -173,7 +209,8 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
             {o.payment_status === "paid" ? "Paid. Thank you!"
               : o.payment_status === "pending" ? "Payment sent: waiting for our staff to confirm it."
               : cancelled ? null
-              : upi ? "Not paid yet." : "Not paid yet: please pay at the counter or to our staff."}
+              : checking ? "Confirming your online payment…"
+              : upi || online ? "Not paid yet." : "Not paid yet: please pay at the counter or to our staff."}
           </p>
         </section>
 
@@ -190,8 +227,23 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
           </section>
         )}
 
-        {upi && (
+        {checking && (
+          <section className="rounded-card bg-surface p-5 shadow-card" aria-live="polite">
+            <p className="flex items-center gap-2 font-semibold"><Clock className="size-5 text-warning-700" aria-hidden /> Confirming your payment</p>
+            <p className="mt-1 text-sm text-ink-700">We&apos;re checking with Cashfree. This takes a few seconds and the page updates on its own.</p>
+          </section>
+        )}
+
+        {online && payable && !checking && (
           <section className="rounded-card bg-surface p-5 shadow-card">
+            <OnlinePay amount={money(o.total_minor)} askPhone={!o.customer_phone} retry={onlineFailed}
+              start={startOnlinePayment.bind(null, slug, o.id, key)} />
+          </section>
+        )}
+
+        {upi && !checking && (
+          <section className="rounded-card bg-surface p-5 shadow-card">
+            {online && <p className="mb-3 text-xs font-medium uppercase tracking-wide text-ink-500">Or pay directly by UPI</p>}
             <UpiPay uri={upi.uri} qrSvg={upi.svg} amount={money(o.total_minor)} payeeName={upi.payee} vpa={upi.vpa}
               retry={o.payment_status === "failed"} claim={claimUpiPaid.bind(null, slug, o.id, key)} />
           </section>

@@ -54,6 +54,7 @@ automating it is not done yet (ROADMAP).
    billing emails and usage snapshots. It is safe to run more than once a day.
    `/api/cron/maintenance` runs daily (02:41 UTC). It re-encrypts secrets still on an older key
    version, and does nothing when all are current.
+   `/api/cron/payments` runs every 10 minutes and re-checks open Cashfree payments and refunds (see PAYMENTS.md).
 4. Health checks:
    - `GET /api/health` is liveness.
    - `GET /api/health?deep=1` is readiness (checks the control-plane DB).
@@ -146,6 +147,6 @@ npm run typecheck && npm run lint && npm run build
    **Platform → Infrastructure** and set plan prices in **Platform → Plans**.
 5. Register a test cafe from `/register`, approve it, sign in as its owner and walk through
    the setup checklist on the Overview page.
-6. Check `GET /api/health?deep=1`, and that the 4 crons show in Vercel → Settings → Cron Jobs.
+6. Check `GET /api/health?deep=1`, and that the 5 crons show in Vercel → Settings → Cron Jobs.
 7. Optional: run a short load test against a staging URL:
    `npm run load-test -- --url https://<staging>/order/<slug>/<qr-token> --concurrency 20 --duration 30`.

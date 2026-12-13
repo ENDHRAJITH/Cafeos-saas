@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ClipboardList, MessageCircle, Printer } from "lucide-react";
+import { ClipboardList, CreditCard, MessageCircle, Printer } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
 import { loadWhatsAppSettings } from "@/lib/whatsapp/config";
 import { messageFor, renderMessage, waMeLink, type WhatsAppEvent } from "@/domain/notifications/whatsapp";
 import { advanceOrder, confirmOrder, recordPayment } from "./actions";
-import { CancelOrder, RejectPaymentClaim } from "./cancel-order";
+import { CancelOrder, RefundPayment, RejectPaymentClaim } from "./cancel-order";
 
 export default function OrdersPage({ params, searchParams }: PageProps<"/t/[tenant]/orders">) {
   return (
@@ -30,7 +30,8 @@ type OrderRow = {
   id: string; order_number: number; status: string; payment_status: string; order_type: string; source: string;
   customer_id: string | null; idempotency_key: string; customer_name: string | null; customer_phone: string | null; notes: string | null; placed_at: string; total_minor: number;
   restaurant_tables: { label: string } | null;
-  payments: { id: string; status: string; provider: string | null; customer_reference: string | null; claimed_at: string | null }[];
+  payments: { id: string; status: string; provider: string | null; customer_reference: string | null; claimed_at: string | null;
+    amount_minor: number; refunded_minor: number; failure_code: string | null }[];
   order_items: { id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null;
     order_item_addons: { addon_name: string }[] }[];
 };
@@ -84,7 +85,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
   let query = ctx.db.from("orders")
     .select(`id, order_number, status, payment_status, order_type, source, customer_id, idempotency_key, customer_name, customer_phone, notes, placed_at, total_minor,
       restaurant_tables ( label ),
-      payments ( id, status, provider, customer_reference, claimed_at ),
+      payments ( id, status, provider, customer_reference, claimed_at, amount_minor, refunded_minor, failure_code ),
       order_items ( id, product_name, variant_name, quantity, notes, order_item_addons ( addon_name ) )`)
     .eq("tenant_id", ctx.tenant.id).eq("branch_id", branch.id);
   query = view === "active"
@@ -168,6 +169,7 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
                     <Link href={`/t/${slug}/orders/${o.id}/receipt`} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
                       <Printer className="size-3.5" aria-hidden />Receipt</Link>
                   </p>
+                  <OnlinePayments slug={slug} payments={o.payments} canRefund={ctx.can("payments.refund")} />
                   {canTakePayment && o.payment_status === "pending" && claim && (
                     <div className="space-y-2 rounded-lg bg-warning-50 p-3 text-sm text-warning-800">
                       <p>
@@ -212,6 +214,38 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
         </div>
       )}
     </>
+  );
+}
+
+const CAPTURED = ["captured", "partially_refunded", "refunded"];
+
+/** Cashfree payments on an order: what was paid online, refunds, and anything staff must act on. */
+function OnlinePayments({ slug, payments, canRefund }: { slug: string; payments: OrderRow["payments"]; canRefund: boolean }) {
+  const online = payments.filter((p) => p.provider === "cashfree" && (CAPTURED.includes(p.status) || p.status === "authorized"));
+  if (online.length === 0) return null;
+  const paidTwice = payments.filter((p) => CAPTURED.includes(p.status) && p.refunded_minor < p.amount_minor).length > 1;
+  return (
+    <div className="space-y-2 rounded-lg bg-info-50 p-3 text-sm text-info-700">
+      {paidTwice && <p className="font-semibold text-danger-700">Paid twice. Refund the extra online payment.</p>}
+      {online.map((p) => {
+        const left = p.amount_minor - p.refunded_minor;
+        return (
+          <div key={p.id} className="space-y-1">
+            <p className="flex flex-wrap items-center gap-x-2">
+              <CreditCard className="size-4" aria-hidden />
+              <span>Paid online (Cashfree) · {formatMoney(p.amount_minor)}</span>
+              {p.refunded_minor > 0 && <span className="text-xs">refunded {formatMoney(p.refunded_minor)}</span>}
+            </p>
+            {p.status === "authorized" && p.failure_code === "amount_mismatch" && (
+              <p className="text-xs text-danger-700">Cashfree reported a different amount. Check this payment in your Cashfree dashboard.</p>
+            )}
+            {canRefund && CAPTURED.includes(p.status) && left > 0 && (
+              <RefundPayment slug={slug} paymentId={p.id} remainingMinor={left} label={p.refunded_minor > 0 ? "Refund more" : "Refund"} />
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

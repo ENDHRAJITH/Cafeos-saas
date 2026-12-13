@@ -13,6 +13,8 @@ validates input with zod (`src/lib/validation/`).
 | GET, POST | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` | WhatsApp worker: outbox → queue → send (≈50 s budget). Works in shared and dedicated mode |
 | GET, POST | `/api/cron/maintenance` | `Authorization: Bearer $CRON_SECRET` | Daily: re-encrypts secrets still on an older key version (control plane + every data plane). Returns counts only |
 | POST | `/t/<slug>/assistant/ask` | Staff session + `assistant.use` + `ai_assistant` plan feature; same-origin; JSON ≤ 64 KB | AI assistant. Streams NDJSON events (`status`, `text`, `error`, `done`). 401/403/413/415/429/503 with a plain message |
+| GET, POST | `/api/cron/payments` | `Authorization: Bearer $CRON_SECRET` | Every 10 min: re-checks open Cashfree payments and pending refunds with Cashfree (missed webhooks). Returns counts only |
+| POST | `/api/payments/cashfree/<slug>` | Cashfree webhook signature (that business's secret) | Payment/refund webhook. 401 bad signature, 404 unknown business, 200 processed or duplicate, 500 = Cashfree retries. Status is re-fetched from Cashfree; the body is never trusted |
 | GET | `/api/health` | none | Liveness: `{"status":"ok"}` |
 | GET | `/api/health?deep=1` | none | Readiness: 200 / 503 with up/down per dependency, no internals |
 | GET | `/t/<slug>/auth/confirm?token_hash&type` | one-time token | Verifies email OTP (invite/recovery/magiclink), sets session, activates a pending staff invite, redirects |
@@ -46,6 +48,9 @@ validates input with zod (`src/lib/validation/`).
 | `confirmOrder` / `advanceOrder` / `cancelOrder` | `app/t/[tenant]/(app)/orders/actions.ts` | `orders.update_status` / `kitchen.update` or `orders.update_status` / `orders.cancel`, plus branch access in the DB |
 | `clearTable` | `app/t/[tenant]/(app)/tables/actions.ts` | `tables.manage` |
 | `savePaymentSettings` | `app/t/[tenant]/(app)/settings/payments/actions.ts` | `settings.manage`, and RLS |
+| `saveCashfreeKeys` / `setCashfreeEnabled` / `removeCashfreeKeys` | `app/t/[tenant]/(app)/settings/payments/actions.ts` | `settings.manage`. Keys are tested with Cashfree, the secret is encrypted, and "on" is refused by the DB until keys were tested |
+| `startOnlinePayment` | `app/order/[tenant]/o/[id]/actions.ts` | Order id + secret order key, rate limited. Creates the Cashfree order priced from the DB |
+| `refundOnlinePayment` | `app/t/[tenant]/(app)/orders/actions.ts` | `payments.refund` + branch access (in the DB); idempotent per form key |
 | `recordPayment` / `rejectPaymentClaim` | `app/t/[tenant]/(app)/orders/actions.ts` | `payments.record_manual`, plus branch access in the DB |
 | `createPosOrder` | `app/t/[tenant]/(app)/pos/actions.ts` | `pos.use` + `orders.create` (+ `payments.record_manual` to take payment); re-priced on the server; the DB re-authorizes the cashier |
 | `advanceTicket` | `app/t/[tenant]/(app)/kitchen/actions.ts` | `kitchen.update` (accept / cooking / ready), `orders.update_status` (picked up); reads the ticket, not the bill |

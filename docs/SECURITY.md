@@ -19,7 +19,7 @@
 | Data-plane service keys | `private.secrets` (AES-256-GCM) | Decrypted server-side per request; never sent to the browser |
 | Enterprise deployment | Its own data-plane keys only | Holds **no** control-plane keys |
 | Provider tokens (Supabase Mgmt, Vercel) | Shared deployment env | Provisioning worker only |
-| Razorpay / WhatsApp tenant secrets (future) | `private.secrets`, owner = tenant | Server routes for that tenant |
+| Cashfree Secret Key, WhatsApp gateway key | Tenant DB `private.integration_secrets` (AES-256-GCM, AAD = tenant + name) | Server routes for that tenant; UI sees the last 4 characters |
 
 No variable is `NEXT_PUBLIC_*`. Everything that touches Supabase runs on the server, and
 `server-only` imports make accidental client bundling a build error.
@@ -218,6 +218,15 @@ tests prove a support user cannot approve their own request or edit grant rows.
   refunds, stock adjustments) are captured by DB triggers. They cannot be skipped by app
   code, and secret columns are stripped.
 - Both audit tables are append-only (UPDATE/DELETE raise).
+
+## Online payments (Cashfree)
+
+- A Cashfree payment is captured only from what the server fetched from Cashfree's API. Browser redirects and
+  webhook bodies are never treated as proof. Webhooks must also pass the HMAC check with that business's own secret.
+- Amounts come from the order in the database; a mismatch never marks an order paid.
+- Webhooks are deduplicated; capture and refund functions are idempotent; refunds cannot exceed the payment.
+- Cashfree script/frame/form origins are allowed only on `/order/…` pages.
+- Details: [PAYMENTS.md](PAYMENTS.md).
 
 ## Known gaps (tracked in ROADMAP.md)
 

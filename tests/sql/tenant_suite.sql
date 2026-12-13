@@ -1672,4 +1672,244 @@ do $$ begin
                     and actor_id = 'a0000000-0000-0000-0000-000000000001'), 1, 'the owner''s decision is in the business audit log');
 end $$;
 
+-- -----------------------------------------------------------------------------
+-- Cashfree gateway (one Cashfree account per business)
+-- -----------------------------------------------------------------------------
+\echo '--- cashfree gateway'
+create function tst.eq(p_actual boolean, p_expected boolean, p_label text) returns void language plpgsql as $$
+begin perform tst.eq(p_actual::text, p_expected::text, p_label); end $$;
+create function tst.cf_order(p_key text) returns uuid language sql stable as $$
+  select id from public.orders where idempotency_key = p_key $$;
+create function tst.cf_pay(p_key text) returns public.payments language sql stable as $$
+  select p.* from public.payments p join public.orders o on o.id = p.order_id
+   where o.idempotency_key = p_key and p.provider = 'cashfree' order by (p.status = 'failed'), p.created_at desc limit 1 $$;
+grant execute on function tst.cf_order(text) to service_role, authenticated;
+grant execute on function tst.cf_pay(text) to service_role, authenticated;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_error($q$insert into public.payment_settings (tenant_id, cashfree_enabled) values ('00000000-0000-0000-0000-00000000000a', true)
+  on conflict (tenant_id) do update set cashfree_enabled = true$q$, '42501', 'cashier cannot switch online payments on');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$update public.payment_settings set cashfree_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a'$q$,
+  '23514', 'online payments cannot be switched on before the credentials were tested');
+select tst.expect_error($q$update public.payment_settings set cashfree_app_id = 'TEST123456', cashfree_verified_at = now()
+  where tenant_id = '00000000-0000-0000-0000-00000000000a'$q$, '42501', 'staff cannot mark credentials as tested themselves');
+select tst.expect_error($q$select public.set_cashfree_credentials('00000000-0000-0000-0000-00000000000a', 'TEST123456', 'sandbox',
+  'a0000000-0000-0000-0000-000000000001')$q$, '42501', 'only the server records tested credentials');
+commit;
+
+begin;
+set local role service_role;
+select public.set_cashfree_credentials('00000000-0000-0000-0000-00000000000a', 'TEST1234567890', 'sandbox', 'a0000000-0000-0000-0000-000000000001');
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'cf-test-key-0000000000001', tst.qr_order(1), tst.qr_items(1));
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'cf-test-key-0000000000002', tst.qr_order(1), tst.qr_items(1));
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'cf-test-key-0000000000003', tst.qr_order(1), tst.qr_items(1));
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'cf-test-key-0000000000004', tst.qr_order(1), tst.qr_items(1));
+select tst.expect_hint($q$select public.start_gateway_payment('00000000-0000-0000-0000-00000000000a',
+  tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001')$q$, 'gateway_disabled', 'no online payment while Cashfree is off');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.audit_logs where entity_type = 'payment_settings'
+                   and actor_id = 'a0000000-0000-0000-0000-000000000001' and after_data->>'cashfree_app_id' = 'TEST1234567890'), 1,
+                 'saving Cashfree credentials is audited against the staff member');
+end $$;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+update public.payment_settings set cashfree_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+select tst.expect_error($q$select public.start_gateway_payment('00000000-0000-0000-0000-00000000000a',
+  tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001')$q$, '42501', 'staff sessions cannot start gateway payments directly');
+select tst.expect_error($q$select public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', 'x', 'paid', 1, 'INR', null, null,
+  'provider_fetch', null, '{}')$q$, '42501', 'no one but the server can record a gateway result');
+commit;
+
+begin;
+set local role service_role;
+select tst.expect_error($q$select public.start_gateway_payment('00000000-0000-0000-0000-00000000000a',
+  tst.cf_order('cf-test-key-0000000000001'), 'wrong-key-00000000000000000')$q$, 'P0002', 'gateway payment needs the order''s secret key');
+do $$
+declare a jsonb; b jsonb; c jsonb;
+begin
+  a := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001');
+  perform tst.eq((a->>'amount_minor')::numeric, (select total_minor from public.orders where id = tst.cf_order('cf-test-key-0000000000001')),
+                 'attempt is priced from the order in the database');
+  perform tst.eq(a->>'environment', 'sandbox', 'attempt remembers the Cashfree environment');
+  perform tst.eq(a->>'provider_order_id' ~ '^cafeos_[0-9a-f]{32}$', true, 'Cashfree order id is safe and unique');
+  -- no checkout session yet: a second tap replaces the attempt
+  b := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001');
+  perform tst.eq((b->>'payment_id') <> (a->>'payment_id'), true, 'an attempt without a session is replaced');
+  perform tst.eq((select status::text from public.payments where id = (a->>'payment_id')::uuid), 'failed', 'replaced attempt is closed');
+  perform public.attach_gateway_session('00000000-0000-0000-0000-00000000000a', (b->>'payment_id')::uuid, 'session_abc',
+                                        now() + interval '30 minutes', 'cf_123');
+  c := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001');
+  perform tst.eq(c->>'payment_id', b->>'payment_id', 'a live attempt is reused (no duplicate Cashfree orders)');
+  perform tst.eq(c->>'checkout_session', 'session_abc', 'reused attempt returns its checkout session');
+end $$;
+select tst.expect_error($q$select public.apply_gateway_result('00000000-0000-0000-0000-00000000000a',
+  (tst.cf_pay('cf-test-key-0000000000001')).provider_order_id, 'paid', 1, 'INR', 'p1', 'upi', 'browser', null, '{}')$q$,
+  '22023', 'a browser redirect is not an accepted source of proof');
+select tst.expect_error($q$update public.payments set status = 'captured', verified_at = now(), verification_source = 'manual'
+  where provider = 'cashfree' and status = 'created'$q$, '23514', 'a Cashfree payment cannot be captured by hand');
+do $$
+declare r jsonb; o public.orders; p public.payments;
+begin
+  p := tst.cf_pay('cf-test-key-0000000000001');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'pending', null, null, null, null,
+                                   'provider_fetch', null, '{}');
+  perform tst.eq(r->>'result', 'pending', 'pending result changes nothing');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'paid', p.amount_minor, 'INR',
+                                   'cfpay_1', 'upi', 'provider_fetch', null, '{"order_status":"PAID"}');
+  perform tst.eq(r->>'result', 'captured', 'verified payment is captured');
+  select * into o from public.orders where id = p.order_id;
+  perform tst.eq(o.payment_status::text, 'paid', 'order is paid');
+  perform tst.eq(o.status::text, 'confirmed', 'paid QR order is confirmed and goes to the kitchen');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'paid', p.amount_minor, 'INR',
+                                   'cfpay_1', 'upi', 'webhook', null, '{}');
+  perform tst.eq(r->>'result', 'already', 'a repeated webhook is a no-op');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'order.payment_captured' and entity_id = o.id::text), 1,
+                 'capture audited once');
+  perform tst.eq((select method::text from public.payments where id = p.id), 'upi', 'payment method taken from Cashfree');
+end $$;
+select tst.expect_hint($q$select public.start_gateway_payment('00000000-0000-0000-0000-00000000000a',
+  tst.cf_order('cf-test-key-0000000000001'), 'cf-test-key-0000000000001')$q$, 'not_payable', 'a paid order cannot be paid again');
+
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.kitchen_tickets where order_id = tst.cf_order('cf-test-key-0000000000001')), 1,
+                 'paid online order reaches the kitchen');
+end $$;
+begin;
+set local role service_role;
+-- wrong amount reported: never marks the order paid
+do $$
+declare a jsonb; r jsonb;
+begin
+  a := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000002'), 'cf-test-key-0000000000002');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', a->>'provider_order_id', 'paid', 100, 'INR',
+                                   'cfpay_2', 'card', 'provider_fetch', null, '{}');
+  perform tst.eq(r->>'result', 'mismatch', 'amount mismatch detected');
+  perform tst.eq((select payment_status::text from public.orders where id = tst.cf_order('cf-test-key-0000000000002')), 'unpaid',
+                 'mismatched amount does not pay the order');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'payment.amount_mismatch'), 1, 'mismatch audited');
+end $$;
+
+-- failed / abandoned
+do $$
+declare a jsonb; r jsonb;
+begin
+  a := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000003'), 'cf-test-key-0000000000003');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', a->>'provider_order_id', 'failed', null, null, null, null,
+                                   'provider_fetch', 'USER_DROPPED', '{}');
+  perform tst.eq((select status::text from public.payments where id = (a->>'payment_id')::uuid), 'failed', 'dropped payment is failed');
+  perform tst.eq((select payment_status::text from public.orders where id = tst.cf_order('cf-test-key-0000000000003')), 'unpaid',
+                 'customer can still pay after a failed attempt');
+  a := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000003'), 'cf-test-key-0000000000003');
+  perform public.abandon_gateway_payment('00000000-0000-0000-0000-00000000000a', (a->>'payment_id')::uuid, 'Cashfree said no');
+  perform tst.eq((select failure_code from public.payments where id = (a->>'payment_id')::uuid), 'create_failed', 'create failure recorded');
+end $$;
+-- order 4: online attempt started, then paid in cash; late gateway money is kept and flagged
+select public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('cf-test-key-0000000000004'), 'cf-test-key-0000000000004');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select public.record_order_payment(tst.cf_order('cf-test-key-0000000000004'), 'cash');
+commit;
+begin;
+set local role service_role;
+do $$
+declare p public.payments; r jsonb;
+begin
+  p := tst.cf_pay('cf-test-key-0000000000004');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'paid', p.amount_minor, 'INR',
+                                   'cfpay_4', 'upi', 'webhook', null, '{}');
+  perform tst.eq((r->>'needs_refund')::boolean, true, 'double payment is flagged for a refund');
+  perform tst.eq((select status::text from public.payments where id = p.id), 'captured', 'late gateway money is still recorded');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'payment.needs_refund' and entity_id = p.id::text), 1,
+                 'double payment audited');
+end $$;
+commit;
+
+-- refunds
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003"}', true);
+select tst.expect_hint($q$select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, 100, 'Customer asked', 'refund-key-000000000001')$q$,
+  'forbidden', 'a cashier without payments.refund cannot refund');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$select public.request_gateway_refund((select id from public.payments where provider_payment_id = 'cfpay_1'), 100,
+  'Customer asked', 'refund-key-000000000001')$q$, 'P0002', 'another business cannot even see the payment to refund');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_hint($q$select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000002')).id, 100, 'Customer asked', 'refund-key-000000000009')$q$,
+  'not_refundable', 'a payment that was not captured cannot be refunded');
+select tst.expect_hint($q$select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, 0, 'Customer asked', 'refund-key-000000000001')$q$,
+  'bad_amount', 'refund amount must be positive');
+select tst.expect_hint($q$select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, 100, ' ', 'refund-key-000000000001')$q$,
+  'bad_reason', 'refund needs a reason');
+select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, 100, 'Cold coffee', 'refund-key-000000000001');
+select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, 100, 'Cold coffee', 'refund-key-000000000001');
+select tst.expect_error($q$select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id,
+  (tst.cf_pay('cf-test-key-0000000000001')).amount_minor, 'Everything', 'refund-key-000000000002')$q$,
+  '23514', 'refunds can never add up to more than the payment');
+commit;
+do $$ begin
+  perform tst.eq((select count(*) from public.refunds where idempotency_key = 'staff:refund-key-000000000001'), 1, 'refund request is idempotent');
+end $$;
+begin;
+set local role service_role;
+do $$
+declare p public.payments; rid uuid; r jsonb;
+begin
+  p := tst.cf_pay('cf-test-key-0000000000001');
+  select id into rid from public.refunds where idempotency_key = 'staff:refund-key-000000000001';
+  r := public.set_refund_result('00000000-0000-0000-0000-00000000000a', rid, 'processing', 'cfr_1', null);
+  r := public.set_refund_result('00000000-0000-0000-0000-00000000000a', rid, 'processed', 'cfr_1', null);
+  perform tst.eq((select status::text from public.payments where id = p.id), 'partially_refunded', 'partial refund recorded on the payment');
+  perform tst.eq((select refunded_minor from public.payments where id = p.id), 100, 'refunded amount tracked');
+  perform tst.eq((select payment_status::text from public.orders where id = p.order_id), 'partially_refunded', 'order shows the partial refund');
+  r := public.set_refund_result('00000000-0000-0000-0000-00000000000a', rid, 'processed', 'cfr_1', null);
+  perform tst.eq(r->>'result', 'already', 'repeated refund webhook is a no-op');
+  perform tst.eq((select refunded_minor from public.payments where id = p.id), 100, 'refund not counted twice');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select public.request_gateway_refund((tst.cf_pay('cf-test-key-0000000000001')).id, (tst.cf_pay('cf-test-key-0000000000001')).amount_minor - 100,
+  'Rest of the order', 'refund-key-000000000003');
+commit;
+begin;
+set local role service_role;
+do $$
+declare p public.payments; rid uuid;
+begin
+  p := tst.cf_pay('cf-test-key-0000000000001');
+  select id into rid from public.refunds where idempotency_key = 'staff:refund-key-000000000003';
+  perform public.set_refund_result('00000000-0000-0000-0000-00000000000a', rid, 'processed', 'cfr_2', null);
+  perform tst.eq((select status::text from public.payments where id = p.id), 'refunded', 'fully refunded payment');
+  perform tst.eq((select payment_status::text from public.orders where id = p.order_id), 'refunded', 'order fully refunded');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'payment.refunded'), 2, 'refunds audited');
+end $$;
+commit;
+begin;
+set local role service_role;
+select public.clear_cashfree_credentials('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000001');
+do $$ begin
+  perform tst.eq((select cashfree_enabled from public.payment_settings where tenant_id = '00000000-0000-0000-0000-00000000000a'), false,
+                 'removing credentials switches online payments off');
+end $$;
+commit;
+
 \echo 'tenant suite: OK'
