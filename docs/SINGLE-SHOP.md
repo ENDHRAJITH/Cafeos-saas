@@ -96,7 +96,10 @@ You need Git, Node.js 20 or newer, and a clone of this repository with
 4. For step 5, make `CRON_SECRET` and `SECRETS_ENCRYPTION_KEY` yourself: `openssl rand -base64 32`, once each.
 
 For updates, paste the new `1-install-or-update.sql` the same way: parts already installed are skipped.
-`npm run build:sql` regenerates both files from `supabase/tenant/migrations` (a unit test checks they are current).
+If it stops with "CafeOS is already installed in this database, but without the records this file needs"
+(the migration files were pasted one by one), run `supabase/single-shop/mark-existing-install.sql` once,
+then updates work as above. It changes no data.
+`npm run build:sql` regenerates these files from `supabase/tenant/migrations` (a unit test checks they are current).
 
 **Or, with the repository on your computer:**
 

@@ -18,6 +18,15 @@ create table if not exists cafeos_meta.schema_migrations (
   version text primary key, checksum text not null, applied_at timestamptz not null default now());
 revoke all on schema cafeos_meta from public;
 
+do $do$
+begin
+  if to_regclass('public.tenants') is not null
+     and not exists (select 1 from cafeos_meta.schema_migrations) then
+    raise exception 'CafeOS is already installed in this database, but without the records this file needs. Do not run this file here. Run mark-existing-install.sql once instead, then this file works for later updates.';
+  end if;
+end
+$do$;
+
 -- ---------------------------------------------------------------------------
 -- 20261210000100_foundation
 -- ---------------------------------------------------------------------------
