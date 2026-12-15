@@ -6,7 +6,7 @@ owners and admins have it).
 
 | | Click-to-send | Automatic (self-hosted gateway) |
 |---|---|---|
-| How | A WhatsApp button on each order (Orders board). WhatsApp opens with the message filled in; staff press send | Your own [Evolution API](https://github.com/EvolutionAPI/evolution-api) server sends it by itself |
+| How | A WhatsApp button on each order (Orders board). WhatsApp opens with the message filled in; staff press send | Your own [OpenWA](https://github.com/rmyndharis/OpenWA) server (recommended) or [Evolution API](https://github.com/EvolutionAPI/evolution-api) server sends it by itself |
 | Setup | None | A small server (Docker) + scan a QR code with the cafe's phone |
 | Cost | Free | Free software; you pay for the server (any ₹300–500/month VPS works) |
 | Risk to your number | None | **Unofficial: WhatsApp can restrict or ban the number** |
@@ -21,7 +21,7 @@ quickest way to get a number banned, and marketing needs separate consent.
 
 ## Automatic sending: important
 
-Evolution API connects to WhatsApp the same way WhatsApp Web does. It is **not** Meta's official
+OpenWA and Evolution API connect to WhatsApp the same way WhatsApp Web does. It is **not** Meta's official
 WhatsApp Business Platform, and WhatsApp's terms don't allow unofficial automated clients. To keep the
 risk low:
 
@@ -31,6 +31,24 @@ risk low:
 
 When you outgrow this, move to the official WhatsApp Cloud API (paid per conversation, needs a Meta
 Business account). That adapter is not built yet; see [ROADMAP.md](ROADMAP.md).
+
+## Run OpenWA (Docker), recommended
+
+1. On a small server with Docker (any VPS, with a domain and https in front, for example Caddy):
+   ```
+   git clone https://github.com/rmyndharis/OpenWA.git
+   cd OpenWA
+   docker compose up -d
+   ```
+2. Get its API key: `docker exec openwa-api cat /app/data/.api-key` (keep it secret; never paste it in chat).
+3. In CafeOS: **Settings → WhatsApp** → Mode **Automatic**, Gateway **OpenWA**, Server URL
+   `https://your-openwa-domain`, API key from step 2, Session name such as `mocha-cafe`
+   (letters, digits and `-`, 3–50) → Save.
+4. Press **Connect** and scan the QR code with the cafe phone (WhatsApp → Linked devices → Link a device).
+5. Send a test message from the same page.
+
+CafeOS calls `POST /api/sessions/{id}/messages/send-text` with the `X-API-Key` header. The key is stored
+encrypted in `private.integration_secrets`, never in a table the browser can read.
 
 ## Run Evolution API (Docker)
 
@@ -115,7 +133,7 @@ order status changes ──(same transaction)──▶ outbox_events
 queue_order_notification  → checks mode, the update switch, phone, consent; one row per order + update
         │
         ▼
-claim_due_notifications → Evolution sendText → finish_notification (sent / retry with backoff, max 5 tries)
+claim_due_notifications → OpenWA / Evolution sendText → finish_notification (sent / retry with backoff, max 5 tries)
 ```
 
 - Order changes older than 2 hours are dropped, never sent late (e.g. after switching WhatsApp on).

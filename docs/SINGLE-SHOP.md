@@ -99,6 +99,11 @@ For updates, paste the new `1-install-or-update.sql` the same way: parts already
 If it stops with "CafeOS is already installed in this database, but without the records this file needs"
 (the migration files were pasted one by one), run `supabase/single-shop/mark-existing-install.sql` once,
 then updates work as above. It changes no data.
+
+**Razorpay + OpenWA update (December 2026):** `supabase/single-shop/update-razorpay-openwa.sql` holds only
+the two new parts (Razorpay payments, OpenWA WhatsApp). For a hand-installed database: run
+`mark-existing-install.sql` once, then this file. For a database set up with file 1: just run this file
+(or the new file 1; both skip what is already there).
 `npm run build:sql` regenerates these files from `supabase/tenant/migrations` (a unit test checks they are current).
 
 **Or, with the repository on your computer:**
@@ -164,7 +169,7 @@ For faster retries, add free jobs at cron-job.org:
    | URL | Every |
    |---|---|
    | `https://<project>.vercel.app/api/cron/notifications` | 1 minute (WhatsApp retries) |
-   | `https://<project>.vercel.app/api/cron/payments` | 10 minutes (Cashfree re-checks) |
+   | `https://<project>.vercel.app/api/cron/payments` | 10 minutes (Razorpay / Cashfree re-checks) |
 
 2. In each job's **Advanced > Headers**, add `Authorization` = `Bearer <CRON_SECRET>`.
 
@@ -180,7 +185,7 @@ confirms payments by webhook. The jobs only retry what failed.
    - Fill in the business details, tax and receipt footer.
 3. **Branches**: add every branch. There is no limit.
 4. Then set up Menu, Tables & QR (print the QR sheet), Staff (invite staff)
-   and Payments (UPI or Cashfree).
+   and Payments (UPI, Razorpay or Cashfree).
 5. Place a test QR order from a phone.
 
 ## Daily backups

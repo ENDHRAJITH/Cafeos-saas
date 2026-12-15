@@ -219,9 +219,9 @@ async function Orders({ params, searchParams }: Pick<PageProps<"/t/[tenant]/orde
 
 const CAPTURED = ["captured", "partially_refunded", "refunded"];
 
-/** Cashfree payments on an order: what was paid online, refunds, and anything staff must act on. */
+/** Gateway (Cashfree / Razorpay) payments on an order: what was paid online, refunds, and anything staff must act on. */
 function OnlinePayments({ slug, payments, canRefund }: { slug: string; payments: OrderRow["payments"]; canRefund: boolean }) {
-  const online = payments.filter((p) => p.provider === "cashfree" && (CAPTURED.includes(p.status) || p.status === "authorized"));
+  const online = payments.filter((p) => (p.provider === "cashfree" || p.provider === "razorpay") && (CAPTURED.includes(p.status) || p.status === "authorized"));
   if (online.length === 0) return null;
   const paidTwice = payments.filter((p) => CAPTURED.includes(p.status) && p.refunded_minor < p.amount_minor).length > 1;
   return (
@@ -233,11 +233,11 @@ function OnlinePayments({ slug, payments, canRefund }: { slug: string; payments:
           <div key={p.id} className="space-y-1">
             <p className="flex flex-wrap items-center gap-x-2">
               <CreditCard className="size-4" aria-hidden />
-              <span>Paid online (Cashfree) · {formatMoney(p.amount_minor)}</span>
+              <span>Paid online ({p.provider === "razorpay" ? "Razorpay" : "Cashfree"}) · {formatMoney(p.amount_minor)}</span>
               {p.refunded_minor > 0 && <span className="text-xs">refunded {formatMoney(p.refunded_minor)}</span>}
             </p>
             {p.status === "authorized" && p.failure_code === "amount_mismatch" && (
-              <p className="text-xs text-danger-700">Cashfree reported a different amount. Check this payment in your Cashfree dashboard.</p>
+              <p className="text-xs text-danger-700">{p.provider === "razorpay" ? "Razorpay" : "Cashfree"} reported a different amount. Check this payment in your {p.provider === "razorpay" ? "Razorpay" : "Cashfree"} dashboard.</p>
             )}
             {canRefund && CAPTURED.includes(p.status) && left > 0 && (
               <RefundPayment slug={slug} paymentId={p.id} remainingMinor={left} label={p.refunded_minor > 0 ? "Refund more" : "Refund"} />

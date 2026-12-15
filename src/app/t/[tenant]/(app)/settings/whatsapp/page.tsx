@@ -52,25 +52,42 @@ async function WhatsApp({ params }: { params: PageProps<"/t/[tenant]/settings/wh
         <CardContent className="space-y-4">
           <ul className="space-y-2 text-sm text-ink-700">
             <li><b>Click-to-send (recommended to start):</b> a WhatsApp button appears on each order. Staff tap it, WhatsApp opens with the message filled in, and they press send from the cafe phone. Free, no setup, no risk to your number.</li>
-            <li><b>Automatic (self-hosted gateway):</b> messages go out by themselves through your own <a className="text-brand-700 underline" href="https://github.com/EvolutionAPI/evolution-api" target="_blank" rel="noreferrer">Evolution API</a> server (free, open source), linked to your WhatsApp by a QR code.</li>
+            <li><b>Automatic (self-hosted gateway):</b> messages go out by themselves through your own{" "}
+              <a className="text-brand-700 underline" href="https://github.com/rmyndharis/OpenWA" target="_blank" rel="noreferrer">OpenWA</a> (recommended) or{" "}
+              <a className="text-brand-700 underline" href="https://github.com/EvolutionAPI/evolution-api" target="_blank" rel="noreferrer">Evolution API</a>{" "}
+              server (free, open source), linked to your WhatsApp by a QR code.</li>
           </ul>
           <Alert tone="warning" title="Read this before using the automatic gateway">
             The gateway works like WhatsApp Web; it is <b>not</b> WhatsApp&apos;s official Business API. WhatsApp&apos;s terms don&apos;t allow
             automated or unofficial clients, and they can restrict or ban the number — use a separate number, not your personal one.
             CafeOS only sends order updates to customers who agreed, never marketing. For a supported option later, move to the official WhatsApp Cloud API.
           </Alert>
+          <details className="text-sm text-ink-700">
+            <summary className="cursor-pointer font-medium text-brand-700">How do I set up OpenWA?</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              <li>On a small server with Docker: <code className="rounded bg-ink-50 px-1">git clone https://github.com/rmyndharis/OpenWA.git</code>, then{" "}
+                <code className="rounded bg-ink-50 px-1">docker compose up -d</code> inside the folder.</li>
+              <li>Put it behind https (for example Caddy or Nginx) so it has an address like <code className="rounded bg-ink-50 px-1">https://wa.yourcafe.com</code>.</li>
+              <li>Copy the API key it created: <code className="rounded bg-ink-50 px-1">docker exec openwa-api cat /app/data/.api-key</code>.</li>
+              <li>Here choose <b>Automatic</b> and <b>OpenWA</b>, paste the address and the key, Save, then press <b>Connect</b> and scan the QR code with the cafe&apos;s WhatsApp.</li>
+            </ol>
+          </details>
           <FormShell action={saveWhatsAppSettings.bind(null, slug)} submitLabel="Save" className="grid gap-4 sm:grid-cols-2">
             <SelectField name="mode" label="Sending" defaultValue={s.mode} className="sm:col-span-2" options={[
               { value: "off", label: "Off" },
               { value: "click_to_chat", label: "Click-to-send (staff tap a button)" },
               { value: "gateway", label: "Automatic (self-hosted gateway)" },
             ]} />
+            <SelectField name="gatewayProvider" label="Gateway" defaultValue={s.gateway_provider} options={[
+              { value: "openwa", label: "OpenWA" },
+              { value: "evolution", label: "Evolution API" },
+            ]} hint="Only for automatic sending." />
             <TextField name="gatewayUrl" label="Gateway URL" defaultValue={s.gateway_url} placeholder="https://wa.yourcafe.com" autoComplete="off"
-              hint="Only for automatic sending. Must be https." />
-            <TextField name="instanceName" label="Instance name" defaultValue={s.instance_name ?? slug.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)} maxLength={64}
-              hint="Any name, e.g. your cafe name. Created on the gateway when you connect." />
+              hint="Where your gateway runs. Must be https." />
+            <TextField name="instanceName" label="Session name" defaultValue={s.instance_name ?? slug.replace(/[^A-Za-z0-9-]/g, "").slice(0, 50)} maxLength={64}
+              hint="Any name, e.g. your cafe name (letters, numbers, -). Created on the gateway when you connect." />
             <TextField name="apiKey" label="Gateway API key" type="password" autoComplete="new-password" maxLength={200}
-              placeholder={hint ? `Saved ••••${hint}` : "AUTHENTICATION_API_KEY of your gateway"}
+              placeholder={hint ? `Saved ••••${hint}` : "OpenWA: X-API-Key · Evolution: AUTHENTICATION_API_KEY"}
               hint={!secretsOk ? "This deployment can't store keys yet: SECRETS_ENCRYPTION_KEY is not set." : hint ? "Leave blank to keep the saved key." : "Stored encrypted. Never shown again."} />
             <CheckboxGroupField name="events" label="Send these updates" className="sm:col-span-2" defaultValues={enabledEvents}
               options={WHATSAPP_EVENTS.map((e) => ({ value: e, label: EVENT_LABEL[e] }))} />

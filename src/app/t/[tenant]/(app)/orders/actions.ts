@@ -8,7 +8,9 @@ import type { FormState } from "@/lib/validation/tenant";
 import { formatMoney, parseMajorToMinor } from "@/domain/money";
 import { refundIdFor, refundOutcome } from "@/domain/payments/cashfree";
 import { CashfreeError, createRefund } from "@/lib/payments/cashfree";
-import { loadCashfreeCredentials } from "@/lib/payments/gateway";
+import { loadGateway } from "@/lib/payments/gateway";
+import { razorpayRefundOutcome } from "@/domain/payments/razorpay";
+import { RazorpayError, createRefund as createRazorpayRefund, findRefund as findRazorpayRefund } from "@/lib/payments/razorpay";
 import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
 
 const STALE = "This order was already updated by someone else. The list has been refreshed.";
@@ -94,7 +96,7 @@ export async function rejectPaymentClaim(slug: string, orderId: string, _prev: F
 
 /**
  * Refund (part of) an online payment. The database checks payments.refund,
- * branch access and that refunds never exceed the payment; then Cashfree is
+ * branch access and that refunds never exceed the payment; then the gateway (Cashfree or Razorpay) is
  * asked to send the money back. The request key makes double clicks safe.
  */
 export async function refundOnlinePayment(slug: string, paymentId: string, _prev: FormState, fd: FormData): Promise<FormState> {
@@ -117,38 +119,57 @@ export async function refundOnlinePayment(slug: string, paymentId: string, _prev
       if (hint === "forbidden") throw new ActionError("You don't have permission to refund payments.");
       check(res);
     }
-    const r = res.data as { refund_id: string; status: string; amount_minor: number; provider_order_id: string; environment: string; reason: string };
+    const r = res.data as { refund_id: string; status: string; amount_minor: number; provider: "cashfree" | "razorpay";
+      provider_order_id: string; provider_payment_id: string | null; environment: string; reason: string };
     if (r.status === "processed") return "This refund was already completed.";
     if (r.status === "processing") return "This refund is already on its way.";
     if (r.status === "failed") throw new ActionError("This refund failed earlier. Start a new one.");
 
     const admin = await dataPlaneAdmin(ctx.tenant.dataPlane);
-    const creds = await loadCashfreeCredentials(admin, ctx.tenant.id);
-    if (!creds || creds.environment !== r.environment) {
-      throw new ActionError("Your Cashfree keys for this payment's mode are not saved, so the refund can't be sent. Settings → Payments.");
+    const gw = await loadGateway(admin, ctx.tenant.id, r.provider);
+    const name = r.provider === "razorpay" ? "Razorpay" : "Cashfree";
+    if (!gw || gw.creds.environment !== r.environment) {
+      throw new ActionError(`Your ${name} keys for this payment's mode are not saved, so the refund can't be sent. Settings → Payments.`);
     }
+    const refundId = refundIdFor(r.refund_id);
     try {
-      const cf = await createRefund(creds, r.provider_order_id, refundIdFor(r.refund_id), r.amount_minor, r.reason);
-      const outcome = refundOutcome(cf);
+      let outcome: "processed" | "processing" | "failed";
+      let providerRefundId: string | null;
+      let failure: string | null;
+      if (gw.provider === "razorpay") {
+        if (!r.provider_payment_id) throw new ActionError("This payment has no Razorpay payment id yet, so it can't be refunded.");
+        // Found again by its receipt first, so pressing Refund twice never refunds twice.
+        const rz = (await findRazorpayRefund(gw.creds, r.provider_payment_id, refundId))
+          ?? (await createRazorpayRefund(gw.creds, r.provider_payment_id, refundId, r.amount_minor, r.reason));
+        outcome = razorpayRefundOutcome(rz);
+        providerRefundId = rz.id ?? null;
+        failure = outcome === "failed" ? "Razorpay could not process the refund" : null;
+      } else {
+        const cf = await createRefund(gw.creds, r.provider_order_id, refundId, r.amount_minor, r.reason);
+        outcome = refundOutcome(cf);
+        providerRefundId = cf.cf_refund_id != null ? String(cf.cf_refund_id) : null;
+        failure = cf.status_description ?? null;
+      }
       const { error } = await admin.rpc("set_refund_result", {
-        p_tenant: ctx.tenant.id, p_refund_id: r.refund_id, p_outcome: outcome,
-        p_provider_refund_id: cf.cf_refund_id != null ? String(cf.cf_refund_id) : null, p_failure: cf.status_description ?? null,
+        p_tenant: ctx.tenant.id, p_refund_id: r.refund_id, p_outcome: outcome, p_provider_refund_id: providerRefundId, p_failure: failure,
       });
       if (error) throw new Error(error.message);
-      if (outcome === "failed") throw new ActionError(`Cashfree did not accept the refund${cf.status_description ? `: ${cf.status_description}` : "."}`);
+      if (outcome === "failed") throw new ActionError(`${name} did not accept the refund${failure ? `: ${failure}` : "."}`);
       return outcome === "processed"
         ? `Refunded ${formatMoney(r.amount_minor)}.`
-        : `Refund of ${formatMoney(r.amount_minor)} sent to Cashfree. Banks usually take 5–7 working days.`;
+        : `Refund of ${formatMoney(r.amount_minor)} sent to ${name}. Banks usually take 5–7 working days.`;
     } catch (err) {
       if (err instanceof ActionError) throw err;
-      if (err instanceof CashfreeError && err.status >= 400 && err.status < 500) {
-        await admin.rpc("set_refund_result", { p_tenant: ctx.tenant.id, p_refund_id: r.refund_id, p_outcome: "failed", p_provider_refund_id: null, p_failure: err.message });
-        throw new ActionError(`Cashfree refused the refund: ${err.message}`);
+      const status = err instanceof CashfreeError || err instanceof RazorpayError ? err.status : 0;
+      if (status >= 400 && status < 500) {
+        const message = (err as Error).message;
+        await admin.rpc("set_refund_result", { p_tenant: ctx.tenant.id, p_refund_id: r.refund_id, p_outcome: "failed", p_provider_refund_id: null, p_failure: message });
+        throw new ActionError(`${name} refused the refund: ${message}`);
       }
-      // Network trouble or a Cashfree outage: the refund stays "requested" and
+      // Network trouble or a gateway outage: the refund stays "requested" and
       // the reconcile job (or pressing Refund again with the same form) retries it.
-      console.error(JSON.stringify({ level: "error", msg: "cashfree refund call failed", tenant: ctx.tenant.id, error: String(err) }));
-      throw new ActionError("Couldn't reach Cashfree. The refund is saved and will be retried; you can also press Refund again.");
+      console.error(JSON.stringify({ level: "error", msg: "gateway refund call failed", provider: r.provider, tenant: ctx.tenant.id, error: String(err) }));
+      throw new ActionError(`Couldn't reach ${name}. The refund is saved and will be retried; you can also press Refund again.`);
     }
   });
 }

@@ -16,7 +16,7 @@ import { claimUpiPaid, startOnlinePayment } from "./actions";
 import { UpiPay } from "./upi-pay";
 import { OnlinePay } from "./online-pay";
 import { rateLimit } from "@/lib/rate-limit";
-import { loadCashfreeCredentials, syncCashfreeOrder } from "@/lib/payments/gateway";
+import { loadGateway, syncGatewayOrder } from "@/lib/payments/gateway";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
@@ -79,22 +79,22 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   let { data: o } = await load();
   if (!o || !keysMatch(o.idempotency_key, key)) return notFound;
 
-  // Online (Cashfree) attempts. Coming back from Cashfree proves nothing by
-  // itself: the server asks Cashfree what happened before anything changes.
+  // Online (Cashfree / Razorpay) attempts. Coming back from the gateway proves
+  // nothing by itself: the server asks the gateway what happened first.
   const returned = (await searchParams).paid === "1";
   const { data: attempts } = await db.from("payments")
-    .select("provider_order_id, status, failure_code, checkout_session, created_at")
-    .eq("tenant_id", tenant.id).eq("order_id", o.id).eq("provider", "cashfree").order("created_at", { ascending: false }).limit(5)
-    .returns<{ provider_order_id: string; status: string; failure_code: string | null; checkout_session: string | null; created_at: string }[]>();
+    .select("provider, provider_order_id, status, failure_code, checkout_session, created_at")
+    .eq("tenant_id", tenant.id).eq("order_id", o.id).in("provider", ["cashfree", "razorpay"]).order("created_at", { ascending: false }).limit(5)
+    .returns<{ provider: string; provider_order_id: string; status: string; failure_code: string | null; checkout_session: string | null; created_at: string }[]>();
   const open = (attempts ?? []).find((a) => a.status === "created" && a.checkout_session);
   let checking = false;
   if (open && ["unpaid", "failed"].includes(o.payment_status)) {
     checking = returned;
     if (await rateLimit(`cf-sync:${o.id}`, 1, 4)) {
       try {
-        const creds = await loadCashfreeCredentials(db, tenant.id);
-        if (creds) {
-          const r = await syncCashfreeOrder(db, tenant.id, creds, open.provider_order_id, "provider_fetch");
+        const gw = await loadGateway(db, tenant.id, open.provider);
+        if (gw) {
+          const r = await syncGatewayOrder(db, tenant.id, gw, open.provider_order_id, "provider_fetch");
           if (r.result !== "pending") {
             checking = false;
             const again = await load();
@@ -102,7 +102,7 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
           }
         }
       } catch (err) {
-        console.error(JSON.stringify({ level: "warn", msg: "cashfree sync on order page failed", tenant: tenant.id, error: String(err) }));
+        console.error(JSON.stringify({ level: "warn", msg: "gateway sync on order page failed", tenant: tenant.id, error: String(err) }));
       }
     }
   }
@@ -115,11 +115,12 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
   const final = cancelled || o.status === "completed";
   const payable = !cancelled && o.total_minor > 0 && ["unpaid", "failed"].includes(o.payment_status);
   let upi: { uri: string; svg: string; vpa: string; payee: string } | null = null;
-  let online = false;
+  let online: "cashfree" | "razorpay" | null = null;
   if (payable) {
-    const { data: ps } = await db.from("payment_settings").select("upi_enabled, upi_vpa, upi_payee_name, cashfree_enabled")
-      .eq("tenant_id", tenant.id).maybeSingle<{ upi_enabled: boolean; upi_vpa: string | null; upi_payee_name: string | null; cashfree_enabled: boolean }>();
-    online = Boolean(ps?.cashfree_enabled);
+    const { data: ps } = await db.from("payment_settings").select("upi_enabled, upi_vpa, upi_payee_name, cashfree_enabled, razorpay_enabled")
+      .eq("tenant_id", tenant.id)
+      .maybeSingle<{ upi_enabled: boolean; upi_vpa: string | null; upi_payee_name: string | null; cashfree_enabled: boolean; razorpay_enabled: boolean }>();
+    online = ps?.cashfree_enabled ? "cashfree" : ps?.razorpay_enabled ? "razorpay" : null;
     if (ps?.upi_enabled && ps.upi_vpa && isValidVpa(ps.upi_vpa)) {
       const payee = ps.upi_payee_name ?? tenant.displayName;
       const uri = buildUpiUri({ vpa: ps.upi_vpa, payeeName: payee, amountMinor: o.total_minor, note: `Order ${o.order_number} ${tenant.displayName}` });
@@ -230,13 +231,13 @@ async function Status({ params, searchParams }: Pick<PageProps<"/order/[tenant]/
         {checking && (
           <section className="rounded-card bg-surface p-5 shadow-card" aria-live="polite">
             <p className="flex items-center gap-2 font-semibold"><Clock className="size-5 text-warning-700" aria-hidden /> Confirming your payment</p>
-            <p className="mt-1 text-sm text-ink-700">We&apos;re checking with Cashfree. This takes a few seconds and the page updates on its own.</p>
+            <p className="mt-1 text-sm text-ink-700">We&apos;re checking with the payment provider. This takes a few seconds and the page updates on its own.</p>
           </section>
         )}
 
         {online && payable && !checking && (
           <section className="rounded-card bg-surface p-5 shadow-card">
-            <OnlinePay amount={money(o.total_minor)} askPhone={!o.customer_phone} retry={onlineFailed}
+            <OnlinePay provider={online} amount={money(o.total_minor)} askPhone={online === "cashfree" && !o.customer_phone} retry={onlineFailed}
               start={startOnlinePayment.bind(null, slug, o.id, key)} />
           </section>
         )}

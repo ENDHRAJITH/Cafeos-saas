@@ -15,7 +15,8 @@ import { checkGatewayUrl } from "@/domain/notifications/whatsapp";
  *   POST   /message/sendText/:instance      { number, text } → { key: { id } }
  * Auth: header `apikey` (the server's global key or the instance token).
  */
-export type GatewayConfig = { url: string; apiKey: string; instance: string };
+export type GatewayProvider = "evolution" | "openwa";
+export type GatewayConfig = { url: string; apiKey: string; instance: string; provider?: GatewayProvider };
 export type ConnectionState = "open" | "close" | "connecting";
 
 export class GatewayError extends Error {

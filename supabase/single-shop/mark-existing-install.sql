@@ -9,8 +9,9 @@
 -- one instead of running 1-install-or-update.sql.
 --
 -- It changes no tables or data. It checks that the newest part
--- (20261220000100_cashfree_gateway) is installed, then records every part as installed,
--- so 1-install-or-update.sql can add later updates.
+-- (20261220000100_cashfree_gateway) is installed, then records every part up to it
+-- as installed. After this, run update-razorpay-openwa.sql (or 1-install-or-update.sql)
+-- to add the newer parts.
 -- Run once: SQL Editor > New query > paste ALL of this file > Run.
 -- =============================================================================
 
@@ -25,10 +26,10 @@ begin
     raise exception 'CafeOS is not installed here. Run 1-install-or-update.sql instead.';
   end if;
   if exists (select 1 from cafeos_meta.schema_migrations) then
-    raise exception 'Already recorded. Nothing to do: run 1-install-or-update.sql for updates.';
+    raise exception 'Already recorded. Nothing to do: run update-razorpay-openwa.sql or 1-install-or-update.sql for updates.';
   end if;
   if not (to_regclass('public.payments_one_open_gateway') is not null) then
-    raise exception 'This database is missing the newest part (%). Paste the remaining files from supabase/tenant/migrations in order, then run this file again.', '20261220000100_cashfree_gateway';
+    raise exception 'This database is missing %. Run 1-install-or-update.sql instead of this file.', '20261220000100_cashfree_gateway';
   end if;
   insert into cafeos_meta.schema_migrations (version, checksum) values
     ('20261210000100_foundation', '72ecba6fc23b72fdff2d92de802c51f3f88c2d2f71131d7275a76a26ff868a94'),

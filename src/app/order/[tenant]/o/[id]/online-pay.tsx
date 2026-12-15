@@ -6,10 +6,45 @@ import { Button } from "@/components/ui/button";
 import type { OnlinePayResult } from "./actions";
 
 const SDK_URL = "https://sdk.cashfree.com/js/v3/cashfree.js";
+const RAZORPAY_URL = "https://checkout.razorpay.com/v1/checkout.js";
 
 type CashfreeCheckout = { checkout: (o: { paymentSessionId: string; redirectTarget: "_self" }) => Promise<{ error?: { message?: string } } | void> };
+type RazorpayOptions = {
+  key: string; order_id: string; amount: number; currency: string; name: string; description: string;
+  prefill?: { name?: string; contact?: string }; handler: () => void; modal: { ondismiss: () => void };
+};
+type RazorpayCheckout = { open: () => void; on: (event: "payment.failed", cb: () => void) => void };
 declare global {
-  interface Window { Cashfree?: (o: { mode: "sandbox" | "production" }) => CashfreeCheckout }
+  interface Window {
+    Cashfree?: (o: { mode: "sandbox" | "production" }) => CashfreeCheckout;
+    Razorpay?: new (o: RazorpayOptions) => RazorpayCheckout;
+  }
+}
+
+let rzpPromise: Promise<NonNullable<Window["Razorpay"]>> | null = null;
+
+/** Loads Razorpay's official Checkout script once. */
+function loadRazorpay(): Promise<NonNullable<Window["Razorpay"]>> {
+  if (window.Razorpay) return Promise.resolve(window.Razorpay);
+  rzpPromise ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = RAZORPAY_URL;
+    s.async = true;
+    s.onload = () => (window.Razorpay ? resolve(window.Razorpay) : reject(new Error("Razorpay checkout not available")));
+    s.onerror = () => { rzpPromise = null; reject(new Error("Razorpay checkout failed to load")); };
+    document.head.appendChild(s);
+  });
+  return rzpPromise;
+}
+
+/**
+ * Back on this page with ?paid=1: the server then asks Razorpay what really
+ * happened (the checkout's own "success" is never trusted).
+ */
+function checkOnServer() {
+  const url = new URL(window.location.href);
+  url.searchParams.set("paid", "1");
+  window.location.replace(url.toString());
 }
 
 let sdkPromise: Promise<NonNullable<Window["Cashfree"]>> | null = null;
@@ -29,14 +64,15 @@ function loadSdk(): Promise<NonNullable<Window["Cashfree"]>> {
 }
 
 type Props = {
+  provider: "cashfree" | "razorpay";
   amount: string;
   askPhone: boolean;
   retry: boolean;
   start: (phone: string | null) => Promise<OnlinePayResult>;
 };
 
-/** "Pay online" through the business's Cashfree account (UPI, cards, netbanking, wallets). */
-export function OnlinePay({ amount, askPhone, retry, start }: Props) {
+/** "Pay online" through the business's own Cashfree or Razorpay account (UPI, cards, netbanking, wallets). */
+export function OnlinePay({ provider, amount, askPhone, retry, start }: Props) {
   const [needPhone, setNeedPhone] = useState(askPhone);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +86,24 @@ export function OnlinePay({ amount, askPhone, retry, start }: Props) {
       if (!res.ok) {
         if (res.needPhone) setNeedPhone(true);
         setError(res.message);
+        return;
+      }
+      if (res.provider === "razorpay") {
+        try {
+          const Razorpay = await loadRazorpay();
+          setRedirecting(true);
+          const checkout = new Razorpay({
+            key: res.keyId, order_id: res.orderId, amount: res.amountMinor, currency: res.currency,
+            name: res.businessName, description: res.description, prefill: res.prefill,
+            handler: checkOnServer,
+            modal: { ondismiss: () => setRedirecting(false) },
+          });
+          checkout.on("payment.failed", () => setError("That payment didn't go through. You can try again or choose another method."));
+          checkout.open();
+        } catch {
+          setRedirecting(false);
+          setError("The payment window could not open. Check your connection and try again.");
+        }
         return;
       }
       try {
@@ -91,10 +145,10 @@ export function OnlinePay({ amount, askPhone, retry, start }: Props) {
       {error && <p className="text-sm text-danger-700" role="alert">{error}</p>}
       <Button type="button" className="h-12 w-full gap-2 text-base" onClick={pay} disabled={busy || (needPhone && phone.trim().length < 10)}>
         <CreditCard className="size-5" aria-hidden />
-        {redirecting ? "Opening payment page…" : pending ? "Please wait…" : `Pay ${amount}`}
+        {redirecting ? (provider === "razorpay" ? "Complete the payment in the window…" : "Opening payment page…") : pending ? "Please wait…" : `Pay ${amount}`}
       </Button>
       <p className="flex items-center gap-1.5 text-xs text-ink-500">
-        <ShieldCheck className="size-4 shrink-0" aria-hidden /> Secure payment by Cashfree. Money goes straight to the restaurant.
+        <ShieldCheck className="size-4 shrink-0" aria-hidden /> Secure payment by {provider === "razorpay" ? "Razorpay" : "Cashfree"}. Money goes straight to the restaurant.
       </p>
     </div>
   );

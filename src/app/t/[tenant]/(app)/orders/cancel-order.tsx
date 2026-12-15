@@ -49,7 +49,7 @@ function newKey() {
   return crypto.randomUUID().replace(/-/g, "");
 }
 
-/** Refund (part of) an online payment through Cashfree. */
+/** Refund (part of) an online payment through its gateway (Cashfree or Razorpay). */
 export function RefundPayment({ slug, paymentId, remainingMinor, label }: { slug: string; paymentId: string; remainingMinor: number; label: string }) {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(newKey);
@@ -86,7 +86,7 @@ export function RefundPayment({ slug, paymentId, remainingMinor, label }: { slug
         </div>
       </div>
       {state.message && !state.ok && <p role="alert" className="text-xs text-danger-600">{state.message}</p>}
-      <p className="text-xs text-ink-500">The money goes back to the customer&apos;s original payment method from your Cashfree balance.</p>
+      <p className="text-xs text-ink-500">The money goes back to the customer&apos;s original payment method from your payment gateway balance.</p>
       <div className="flex gap-2">
         <SubmitButton size="sm" variant="danger" pendingLabel="Sending…">Refund</SubmitButton>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Back</Button>

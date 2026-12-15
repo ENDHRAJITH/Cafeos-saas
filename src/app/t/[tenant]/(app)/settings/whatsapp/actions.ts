@@ -13,7 +13,8 @@ import { checkGatewayUrl, DEFAULT_MESSAGES, renderMessage, waDigits, WHATSAPP_EV
 import {
   canStoreSecrets, deleteIntegrationSecret, GATEWAY_KEY_NAME, gatewayConfig, loadWhatsAppSettings, putIntegrationSecret, secretHint,
 } from "@/lib/whatsapp/config";
-import * as evo from "@/lib/whatsapp/evolution";
+import * as evo from "@/lib/whatsapp/gateway";
+import { OPENWA_SESSION_NAME_RE } from "@/lib/whatsapp/openwa";
 
 /** Saves mode, gateway details and message texts. The API key is encrypted before it is stored. */
 export async function saveWhatsAppSettings(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
@@ -26,6 +27,9 @@ export async function saveWhatsAppSettings(slug: string, _prev: FormState, fd: F
     const checked = checkGatewayUrl(v.gatewayUrl, evo.allowInsecureGateway());
     if (!checked.ok) return { ok: false, errors: { gatewayUrl: [checked.reason] }, values: raw };
     gatewayUrl = checked.url;
+  }
+  if (v.gatewayProvider === "openwa" && v.instanceName !== "" && !OPENWA_SESSION_NAME_RE.test(v.instanceName)) {
+    return { ok: false, errors: { instanceName: ["For OpenWA use only letters, numbers and - (3 to 50)"] }, values: raw };
   }
   return tenantAction(slug, "integrations.manage", async (ctx) => {
     if (!ctx.hasFeature("whatsapp")) throw new ActionError("WhatsApp is not included in your plan.");
@@ -45,7 +49,7 @@ export async function saveWhatsAppSettings(slug: string, _prev: FormState, fd: F
     const events = Object.fromEntries(WHATSAPP_EVENTS.map((e) => [e, v.events.includes(e)]));
     // RLS (integrations.manage) authorizes the write again in the database.
     check(await ctx.db.from("whatsapp_settings").upsert({
-      tenant_id: ctx.tenant.id, mode: v.mode, gateway_url: gatewayUrl, instance_name: v.instanceName || null, events, messages,
+      tenant_id: ctx.tenant.id, mode: v.mode, gateway_provider: v.gatewayProvider, gateway_url: gatewayUrl, instance_name: v.instanceName || null, events, messages,
     }, { onConflict: "tenant_id" }).select("tenant_id").single());
     return v.mode === "off" ? "WhatsApp updates are off." : v.mode === "click_to_chat" ? "Saved. Staff will see a WhatsApp button on orders." : "Saved. Now connect your WhatsApp below.";
   });

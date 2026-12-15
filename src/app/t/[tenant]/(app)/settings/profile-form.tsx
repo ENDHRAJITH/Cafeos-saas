@@ -29,8 +29,8 @@ export function ProfileForm({ action, initial, canEdit }: { action: (s: FormStat
           <CardHeader><CardTitle>Business details</CardTitle><CardDescription>Shown on receipts and the customer menu.</CardDescription></CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <Field id="displayName" label="Display name" error={e.displayName}><Input id="displayName" name="displayName" defaultValue={s("displayName")} required /></Field>
-            <Field id="legalName" label="Legal name" error={e.legalName}><Input id="legalName" name="legalName" defaultValue={s("legalName")} /></Field>
-            <Field id="taxRegistrationNo" label="GSTIN / tax number" error={e.taxRegistrationNo}><Input id="taxRegistrationNo" name="taxRegistrationNo" defaultValue={s("taxRegistrationNo")} /></Field>
+            <Field id="legalName" label="Legal name (optional)" error={e.legalName}><Input id="legalName" name="legalName" defaultValue={s("legalName")} /></Field>
+            <Field id="taxRegistrationNo" label="GSTIN / tax number (optional)" hint="Leave blank if you don't have one. Add it any time." error={e.taxRegistrationNo}><Input id="taxRegistrationNo" name="taxRegistrationNo" defaultValue={s("taxRegistrationNo")} /></Field>
             <Field id="phone" label="Phone" error={e.phone} hint="+91…"><Input id="phone" name="phone" type="tel" defaultValue={s("phone")} /></Field>
             <Field id="email" label="Email" error={e.email}><Input id="email" name="email" type="email" defaultValue={s("email")} /></Field>
             <Field id="timezone" label="Time zone" error={e.timezone}><Input id="timezone" name="timezone" defaultValue={s("timezone")} required /></Field>

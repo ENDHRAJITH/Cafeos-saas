@@ -1,3 +1,29 @@
+# Online payments with Razorpay (recommended) or Cashfree
+
+Each cafe can turn on **one** online gateway at a time in **Settings → Payments**. UPI-to-own-account and
+cash keep working either way.
+
+## Razorpay
+
+1. Razorpay Dashboard → Account & Settings → **API Keys** → generate. Use `rzp_test_…` keys first.
+2. CafeOS → Settings → Payments → Razorpay: paste **Key ID** and **Key Secret** → Save. CafeOS tests the
+   keys with Razorpay before storing them; the secret is encrypted on the server and never shown again.
+3. Webhook (recommended): Razorpay → Webhooks → Add: URL `https://<your-app>/api/payments/razorpay/<shop-slug>`,
+   events `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`,
+   `refund.failed`; set a webhook secret and paste the same secret in CafeOS.
+4. Turn Razorpay on. Customers see **Pay online** on their order.
+
+Trust model (same as Cashfree): the amount comes from the order in the database, never the browser. The
+Razorpay Checkout success callback only makes the page re-check; an order is marked paid only after the
+server fetches the payment from Razorpay (or a signed webhook arrives) and the amount matches. Authorized
+payments are captured by the server. Refunds go from the Orders board through the Razorpay refund API and
+are re-checked by the payments cron.
+
+The database part is migration `20261221000100_razorpay_gateway` (in `update-razorpay-openwa.sql` for
+SQL Editor installs). Optional `RAZORPAY_TEST_API_URL` points test keys at a local stub.
+
+---
+
 # Online payments with Cashfree
 
 Each business connects **its own Cashfree account**. Customers pay on Cashfree's hosted page and the money

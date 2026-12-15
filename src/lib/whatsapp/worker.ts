@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dataPlaneAdmin, listWorkerDataPlanes, type DataPlaneRef } from "@/lib/tenancy/resolve";
 import { eventForStatus, messageFor, renderMessage, waDigits, WHATSAPP_EVENTS, type WhatsAppEvent } from "@/domain/notifications/whatsapp";
 import { gatewayConfig, loadWhatsAppSettings, type WhatsAppSettings } from "./config";
-import { GatewayError, sendText, type GatewayConfig } from "./evolution";
+import { GatewayError, sendText, type GatewayConfig } from "./gateway";
 
 /**
  * Notification worker. Runs from cron (/api/cron/notifications) and right after
@@ -13,7 +13,7 @@ import { GatewayError, sendText, type GatewayConfig } from "./evolution";
  *
  *   outbox_events (order.status_changed) → queue_order_notification (consent,
  *   settings and dedupe decided in the database) → claim_due_notifications →
- *   Evolution sendText → finish_notification (sent / retry with backoff).
+ *   gateway sendText (OpenWA or Evolution) → finish_notification (sent / retry with backoff).
  */
 type Outbox = { id: number; tenant_id: string; topic: string; created_at: string; payload: { order_id?: string; to?: string } };
 type Log = { id: string; tenant_id: string; order_id: string | null; event_key: string; recipient: string | null; created_at: string };

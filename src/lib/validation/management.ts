@@ -276,6 +276,7 @@ export const dayCloseSchema = z.object({
 const waMessage = z.preprocess(blankIfMissing, z.string().trim().max(MAX_MESSAGE_LENGTH, `Keep it under ${MAX_MESSAGE_LENGTH} characters`));
 export const whatsappSettingsSchema = z.object({
   mode: z.enum(WHATSAPP_MODES, "Choose how messages are sent"),
+  gatewayProvider: z.preprocess((v) => (v === undefined || v === "" ? "openwa" : v), z.enum(["openwa", "evolution"], "Choose your gateway")),
   gatewayUrl: z.preprocess(blankIfMissing, z.string().trim().max(300)),
   instanceName: z.preprocess(blankIfMissing, z.string().trim().max(64)),
   /** Blank keeps the saved key. */

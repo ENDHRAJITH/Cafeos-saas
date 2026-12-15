@@ -8,10 +8,12 @@
 //                            same bookkeeping as the setup script)
 //   2-create-shop.sql        creates the shop with every feature and no limits,
 //                            and makes an existing login its owner
-//   mark-existing-install.sql  for a database that already has every migration
-//                            but no bookkeeping (installed by pasting the files
-//                            in supabase/tenant/migrations one by one): records
-//                            them so file 1 can update it later
+//   mark-existing-install.sql  for a database installed by pasting the files in
+//                            supabase/tenant/migrations one by one, up to
+//                            MARK_BASELINE, with no bookkeeping: records them so
+//                            the update files can run
+//   update-razorpay-openwa.sql only the migrations newer than MARK_BASELINE
+//                            (Razorpay + OpenWA), each applied once and recorded
 //
 //   npm run build:sql        (run after adding or changing a migration; a unit
 //                            test fails while the files are out of date)
@@ -25,26 +27,31 @@ const MIGRATIONS = path.join(ROOT, "supabase", "tenant", "migrations");
 export const OUT_DIR = path.join(ROOT, "supabase", "single-shop");
 const TAG = "$cafeos_migration$";
 
-// An object the newest migration creates. mark-existing-install.sql refuses to
-// record anything unless it exists. Update both when adding a migration.
-const LATEST = {
+// The last migration a hand-pasted install is expected to have. The mark file
+// records migrations up to here (after checking an object this one creates);
+// everything newer goes in the update file. Keep in step with UPDATE_FILE.
+const MARK_BASELINE = {
   version: "20261220000100_cashfree_gateway",
   check: "to_regclass('public.payments_one_open_gateway') is not null",
 };
+// The newest migration; a guard so a new migration is not forgotten here.
+const LATEST = "20261221000200_openwa_whatsapp";
+const UPDATE_FILE = "update-razorpay-openwa.sql";
 
 const lit = (s) => `'${s.replace(/'/g, "''")}'`;
 
 export async function buildBundles() {
   const files = (await readdir(MIGRATIONS)).filter((f) => /^\d+_[a-z0-9_]+\.sql$/.test(f)).sort();
   const parts = [];
+  const updateParts = [];
   const recorded = [];
   for (const f of files) {
     const version = f.replace(/\.sql$/, "");
     const sql = await readFile(path.join(MIGRATIONS, f), "utf8");
     if (sql.includes(TAG)) throw new Error(`${f} contains ${TAG}`);
     const checksum = migrationChecksum(sql);
-    recorded.push(`(${lit(version)}, ${lit(checksum)})`);
-    parts.push(`-- ---------------------------------------------------------------------------
+    if (version <= MARK_BASELINE.version) recorded.push(`(${lit(version)}, ${lit(checksum)})`);
+    const part = (`-- ---------------------------------------------------------------------------
 -- ${version}
 -- ---------------------------------------------------------------------------
 do $do$
@@ -63,6 +70,8 @@ ${TAG};
 end
 $do$;
 `);
+    parts.push(part);
+    if (version > MARK_BASELINE.version) updateParts.push({ version, part });
   }
 
   const install = `-- =============================================================================
@@ -166,8 +175,11 @@ select id   as "DEDICATED_TENANT_ID",
 from public.tenants;
 `;
   const latestVersion = files.at(-1).replace(/\.sql$/, "");
-  if (latestVersion !== LATEST.version) {
-    throw new Error(`Update LATEST in build-sql-bundle.mjs for ${latestVersion}`);
+  if (latestVersion !== LATEST) {
+    throw new Error(`Update LATEST and UPDATE_FILE in build-sql-bundle.mjs for ${latestVersion}`);
+  }
+  if (!files.some((f) => f.replace(/\.sql$/, "") === MARK_BASELINE.version)) {
+    throw new Error(`MARK_BASELINE ${MARK_BASELINE.version} is not a migration`);
   }
   const markInstalled = `-- =============================================================================
 -- CafeOS single shop: record an install that was done by hand
@@ -180,8 +192,9 @@ from public.tenants;
 -- one instead of running 1-install-or-update.sql.
 --
 -- It changes no tables or data. It checks that the newest part
--- (${LATEST.version}) is installed, then records every part as installed,
--- so 1-install-or-update.sql can add later updates.
+-- (${MARK_BASELINE.version}) is installed, then records every part up to it
+-- as installed. After this, run ${UPDATE_FILE} (or 1-install-or-update.sql)
+-- to add the newer parts.
 -- Run once: SQL Editor > New query > paste ALL of this file > Run.
 -- =============================================================================
 
@@ -196,10 +209,10 @@ begin
     raise exception 'CafeOS is not installed here. Run 1-install-or-update.sql instead.';
   end if;
   if exists (select 1 from cafeos_meta.schema_migrations) then
-    raise exception 'Already recorded. Nothing to do: run 1-install-or-update.sql for updates.';
+    raise exception 'Already recorded. Nothing to do: run ${UPDATE_FILE} or 1-install-or-update.sql for updates.';
   end if;
-  if not (${LATEST.check}) then
-    raise exception 'This database is missing the newest part (%). Paste the remaining files from supabase/tenant/migrations in order, then run this file again.', ${lit(LATEST.version)};
+  if not (${MARK_BASELINE.check}) then
+    raise exception 'This database is missing %. Run 1-install-or-update.sql instead of this file.', ${lit(MARK_BASELINE.version)};
   end if;
   insert into cafeos_meta.schema_migrations (version, checksum) values
     ${recorded.join(",\n    ")};
@@ -208,7 +221,46 @@ $do$;
 
 select version, applied_at from cafeos_meta.schema_migrations order by version;
 `;
+  const update = `-- =============================================================================
+-- CafeOS single shop: UPDATE, Razorpay payments + OpenWA WhatsApp
+-- =============================================================================
+-- GENERATED by scripts/build-sql-bundle.mjs. Do not edit by hand.
+--
+-- Adds only:
+${updateParts.map((u) => `--   ${u.version}`).join("\n")}
+--
+-- Before running: the database must already be recorded. If it was installed
+-- by pasting migration files by hand, run mark-existing-install.sql ONCE first.
+-- (1-install-or-update.sql does the same job as this file and more; this file
+-- holds just the new parts.)
+--
+-- How to run: Supabase > your project > SQL Editor > New query > paste ALL of
+-- this file > Run. Safe to run again: parts already installed are skipped.
+-- If anything fails, nothing from this run is kept.
+-- =============================================================================
+
+create schema if not exists cafeos_meta;
+create table if not exists cafeos_meta.schema_migrations (
+  version text primary key, checksum text not null, applied_at timestamptz not null default now());
+revoke all on schema cafeos_meta from public;
+
+do $do$
+begin
+  if to_regclass('public.tenants') is null then
+    raise exception 'CafeOS is not installed here. Run 1-install-or-update.sql instead.';
+  end if;
+  if not exists (select 1 from cafeos_meta.schema_migrations where version = ${lit(MARK_BASELINE.version)}) then
+    raise exception 'Run mark-existing-install.sql once first (or 1-install-or-update.sql), then run this file.';
+  end if;
+end
+$do$;
+
+${updateParts.map((u) => u.part).join("\n")}
+-- Done. The last rows are the versions now installed.
+select version, applied_at from cafeos_meta.schema_migrations order by version;
+`;
   return {
+    [UPDATE_FILE]: update,
     "1-install-or-update.sql": install,
     "2-create-shop.sql": createShop,
     "mark-existing-install.sql": markInstalled,

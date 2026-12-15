@@ -46,7 +46,7 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
   const [{ tenant: slug }, sp] = await Promise.all([params, searchParams]);
   const ctx = await requireStaff(slug);
   const { data: profile } = await ctx.db.from("business_profile")
-    .select("display_name, phone, address_line1, city, currency, timezone, order_ready_mode, tax_registration_no").eq("tenant_id", ctx.tenant.id).maybeSingle();
+    .select("display_name, phone, address_line1, currency, timezone").eq("tenant_id", ctx.tenant.id).maybeSingle();
   const tz = profile?.timezone ?? "Asia/Kolkata";
 
   const head = (table: string) => ctx.db.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id);
@@ -57,7 +57,7 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
     ctx.can("staff.view") ? ctx.db.from("staff_profiles").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "active") : Promise.resolve({ count: null }),
     ctx.can("menu.view") ? head("products").is("deleted_at", null) : none,
     ctx.can("tables.view") ? head("qr_codes").eq("is_active", true).eq("kind", "table") : none,
-    ctx.can("settings.manage") ? ctx.db.from("payment_settings").select("upi_enabled").eq("tenant_id", ctx.tenant.id).maybeSingle() : Promise.resolve({ data: null }),
+    ctx.can("settings.manage") ? ctx.db.from("payment_settings").select("upi_enabled, razorpay_enabled, cashfree_enabled").eq("tenant_id", ctx.tenant.id).maybeSingle() : Promise.resolve({ data: null }),
     // Owners see CafeOS support requests waiting for their decision.
     ctx.role.isOwner && isControlPlaneConfigured()
       ? listSupportGrants(ctx.tenant.id, { limit: 10 }).then((g) => g.filter((x) => x.status === "requested").length).catch(() => 0)
@@ -68,18 +68,22 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
     : null;
   const upgrade = typeof sp.upgrade === "string" && isFeatureKey(sp.upgrade) ? FEATURES[sp.upgrade] : null;
 
-  type Step = { label: string; done: boolean; href?: string; perm?: Permission };
+  // A short list of small, optional-looking tasks. Each one is a single page
+  // away; GST / tax number is deliberately not a step (it is optional and can
+  // be added any time in Settings). Optional steps never count as "left".
+  type Step = { key: string; label: string; hint: string; done: boolean; href: string; perm: Permission; optional?: boolean };
+  const pay = payments.data as { upi_enabled?: boolean; razorpay_enabled?: boolean; cashfree_enabled?: boolean } | null;
   const checklist: Step[] = [
-    { label: "Workspace created", done: true },
-    { label: "Business contact details", done: Boolean(profile?.phone && profile.address_line1 && profile.city), href: `/t/${slug}/settings`, perm: "settings.manage" },
-    { label: "Tax registration number", done: Boolean(profile?.tax_registration_no), href: `/t/${slug}/settings`, perm: "settings.manage" },
-    { label: "Add your menu", done: (products ?? 0) > 0, href: `/t/${slug}/menu`, perm: "menu.manage" },
-    { label: "Add tables and print QR codes", done: (tableQrs ?? 0) > 0, href: `/t/${slug}/tables`, perm: "tables.manage" },
-    { label: "Invite your team", done: (staff ?? 0) > 1, href: `/t/${slug}/staff`, perm: "staff.manage" },
-    { label: "Accept UPI payments", done: Boolean(payments.data?.upi_enabled), href: `/t/${slug}/settings/payments`, perm: "settings.manage" },
+    { key: "menu", label: "Add your first menu item", hint: "Name and price is enough to start.", done: (products ?? 0) > 0, href: `/t/${slug}/menu`, perm: "menu.manage" },
+    { key: "tables", label: "Add a table and print its QR", hint: "Customers scan it to order.", done: (tableQrs ?? 0) > 0, href: `/t/${slug}/tables`, perm: "tables.manage" },
+    { key: "contact", label: "Add shop phone and address", hint: "Printed on bills. GST number is optional.", done: Boolean(profile?.phone && profile.address_line1), href: `/t/${slug}/settings`, perm: "settings.manage" },
+    { key: "payments", label: "Turn on UPI or online payments", hint: "Cash works without this.", done: Boolean(pay?.upi_enabled || pay?.razorpay_enabled || pay?.cashfree_enabled), href: `/t/${slug}/settings/payments`, perm: "settings.manage", optional: true },
+    { key: "team", label: "Invite your staff", hint: "Only if others will use CafeOS.", done: (staff ?? 0) > 1, href: `/t/${slug}/staff`, perm: "staff.manage", optional: true },
   ];
-  const visibleSteps = checklist.filter((c) => c.done || !c.perm || ctx.can(c.perm));
-  const remaining = visibleSteps.filter((c) => !c.done).length;
+  const visibleSteps = checklist.filter((c) => ctx.can(c.perm));
+  const required = visibleSteps.filter((c) => !c.optional);
+  const remaining = required.filter((c) => !c.done).length;
+  const doneCount = required.length - remaining;
   const quick = [
     ctx.can("pos.use") && { href: `/t/${slug}/pos`, label: "New bill", hint: "POS billing", icon: Calculator },
     ctx.can("orders.view") && { href: `/t/${slug}/orders`, label: "Orders", hint: stats ? `${stats.open} open now` : "Live board", icon: ClipboardList },
@@ -147,27 +151,32 @@ async function Overview({ params, searchParams }: PageProps<"/t/[tenant]">) {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+        {visibleSteps.length > 0 && (
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-3">
-            <div><CardTitle>Setup checklist</CardTitle>
-              <CardDescription>{remaining === 0 ? "All set. Your cafe is ready to take orders." : `${remaining} step${remaining === 1 ? "" : "s"} left before you're fully set up.`}</CardDescription></div>
-            <span className="text-sm font-medium tabular-nums text-brand-700">{visibleSteps.length - remaining}/{visibleSteps.length}</span>
+            <div><CardTitle>Get started</CardTitle>
+              <CardDescription>{remaining === 0 ? "You're ready to take orders. The rest is optional." : `${remaining} quick task${remaining === 1 ? "" : "s"} and you're ready to take orders.`}</CardDescription></div>
+            {required.length > 0 && <span className="text-sm font-medium tabular-nums text-brand-700">{doneCount}/{required.length}</span>}
           </CardHeader>
-          <div className="h-1 bg-ink-100" aria-hidden><div className="h-1 bg-brand-600 transition-all" style={{ width: `${Math.round(((visibleSteps.length - remaining) / Math.max(visibleSteps.length, 1)) * 100)}%` }} /></div>
+          {required.length > 0 && <div className="h-1 bg-ink-100" aria-hidden><div className="h-1 bg-brand-600 transition-all" style={{ width: `${Math.round((doneCount / required.length) * 100)}%` }} /></div>}
           <CardContent>
             <ul className="divide-y divide-ink-100">
               {visibleSteps.map((c) => (
-                <li key={c.label} className="flex items-center justify-between gap-3 py-3 text-sm">
-                  <span className="flex items-center gap-3">
-                    {c.done ? <CheckCircle2 className="size-5 text-brand-600" aria-label="Done" /> : <Circle className="size-5 text-ink-300" aria-label="To do" />}
-                    {c.label}
+                <li key={c.key} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <span className="flex min-w-0 items-start gap-3">
+                    {c.done ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-brand-600" aria-label="Done" /> : <Circle className="mt-0.5 size-5 shrink-0 text-ink-300" aria-label="To do" />}
+                    <span className="min-w-0">
+                      <span className={c.done ? "block text-ink-500 line-through" : "block font-medium text-ink-900"}>{c.label}</span>
+                      {!c.done && <span className="block text-xs text-ink-500">{c.optional ? "Optional · " : ""}{c.hint}</span>}
+                    </span>
                   </span>
-                  {!c.done && c.href && c.perm && ctx.can(c.perm) ? <Link href={c.href} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">Set up<ArrowRight className="size-3.5" aria-hidden /></Link> : null}
+                  {!c.done && <Link href={c.href} className="inline-flex shrink-0 items-center gap-1 font-medium text-brand-700 hover:underline">{c.optional ? "Open" : "Do it"}<ArrowRight className="size-3.5" aria-hidden /></Link>}
                 </li>
               ))}
             </ul>
           </CardContent>
         </Card>
+        )}
 
         <div className="space-y-6">
           <Card>

@@ -297,10 +297,10 @@ select tst.expect_error($$
   select o.tenant_id, o.branch_id, o.id, 'upi', 'razorpay', 31500, 'captured', 'pay-unverified'
   from public.orders o where o.id = '0a000000-0000-0000-0000-000000000001'$$,
   '23514', 'a payment cannot be captured without server verification');
-insert into public.payments (id, tenant_id, branch_id, order_id, method, provider, provider_payment_id, amount_minor,
+insert into public.payments (id, tenant_id, branch_id, order_id, method, provider, provider_payment_id, provider_environment, amount_minor,
                              status, verification_source, verified_at, idempotency_key)
-select 'ba000000-0000-0000-0000-000000000001', o.tenant_id, o.branch_id, o.id, 'upi', 'razorpay', 'pay_123', 31500,
-       'captured', 'signature', now(), 'pay-1'
+select 'ba000000-0000-0000-0000-000000000001', o.tenant_id, o.branch_id, o.id, 'upi', 'razorpay', 'pay_123', 'sandbox', 31500,
+       'captured', 'webhook', now(), 'pay-1'
 from public.orders o where o.id = '0a000000-0000-0000-0000-000000000001';
 insert into public.refunds (tenant_id, payment_id, order_id, amount_minor, reason, idempotency_key)
 values ('00000000-0000-0000-0000-00000000000a', 'ba000000-0000-0000-0000-000000000001',
@@ -1909,6 +1909,119 @@ select public.clear_cashfree_credentials('00000000-0000-0000-0000-00000000000a',
 do $$ begin
   perform tst.eq((select cashfree_enabled from public.payment_settings where tenant_id = '00000000-0000-0000-0000-00000000000a'), false,
                  'removing credentials switches online payments off');
+end $$;
+commit;
+
+-- -----------------------------------------------------------------------------
+-- Razorpay gateway (one gateway at a time)
+-- -----------------------------------------------------------------------------
+\echo '--- razorpay gateway'
+create function tst.rz_pay(p_key text) returns public.payments language sql stable as $$
+  select p.* from public.payments p join public.orders o on o.id = p.order_id
+   where o.idempotency_key = p_key and p.provider = 'razorpay' order by (p.status = 'failed'), p.created_at desc limit 1 $$;
+grant execute on function tst.rz_pay(text) to service_role, authenticated;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+select tst.expect_error($q$update public.payment_settings set razorpay_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a'$q$,
+  '23514', 'Razorpay cannot be switched on before the keys were tested');
+select tst.expect_error($q$update public.payment_settings set razorpay_key_id = 'rzp_test_AbCdEf123456', razorpay_verified_at = now()
+  where tenant_id = '00000000-0000-0000-0000-00000000000a'$q$, '42501', 'staff cannot mark Razorpay keys as tested themselves');
+select tst.expect_error($q$select public.set_razorpay_credentials('00000000-0000-0000-0000-00000000000a', 'rzp_test_AbCdEf123456',
+  'a0000000-0000-0000-0000-000000000001')$q$, '42501', 'only the server records tested Razorpay keys');
+commit;
+
+begin;
+set local role service_role;
+select tst.expect_error($q$select public.set_razorpay_credentials('00000000-0000-0000-0000-00000000000a', 'not-a-key',
+  'a0000000-0000-0000-0000-000000000001')$q$, '23514', 'a malformed Razorpay key id is refused');
+select public.set_razorpay_credentials('00000000-0000-0000-0000-00000000000a', 'rzp_test_AbCdEf123456', 'a0000000-0000-0000-0000-000000000001');
+select public.set_cashfree_credentials('00000000-0000-0000-0000-00000000000a', 'TEST1234567890', 'sandbox', 'a0000000-0000-0000-0000-000000000001');
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'rz-test-key-0000000000001', tst.qr_order(1), tst.qr_items(1));
+select public.create_qr_order('00000000-0000-0000-0000-00000000000a', 'tok_bbbbbbbbbbbbbbbbbbbbbb', 'rz-test-key-0000000000002', tst.qr_order(1), tst.qr_items(1));
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+update public.payment_settings set cashfree_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+select tst.expect_error($q$update public.payment_settings set razorpay_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a'$q$,
+  '23514', 'only one online gateway can be on at a time');
+commit;
+
+begin;
+set local role service_role;
+do $$
+declare a jsonb; b jsonb; c jsonb;
+begin
+  -- Cashfree is on: the attempt goes to Cashfree
+  a := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('rz-test-key-0000000000001'), 'rz-test-key-0000000000001');
+  perform tst.eq(a->>'provider', 'cashfree', 'the enabled gateway takes the payment');
+  perform public.attach_gateway_session('00000000-0000-0000-0000-00000000000a', (a->>'payment_id')::uuid, 'session_cf',
+                                        now() + interval '30 minutes', 'cf_999');
+  -- the business switches to Razorpay
+  update public.payment_settings set cashfree_enabled = false, razorpay_enabled = true where tenant_id = '00000000-0000-0000-0000-00000000000a';
+  b := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('rz-test-key-0000000000001'), 'rz-test-key-0000000000001');
+  perform tst.eq(b->>'provider', 'razorpay', 'after switching, attempts go to Razorpay');
+  perform tst.eq(b->>'key_id', 'rzp_test_AbCdEf123456', 'the checkout gets the public Key ID');
+  perform tst.eq(b->>'environment', 'sandbox', 'a test key is the sandbox');
+  perform tst.eq((select failure_code from public.payments where id = (a->>'payment_id')::uuid), 'superseded',
+                 'the open Cashfree attempt is closed when switching');
+  perform tst.eq((b->>'amount_minor')::numeric, (select total_minor from public.orders where id = tst.cf_order('rz-test-key-0000000000001')),
+                 'Razorpay attempt is priced from the order in the database');
+  perform public.attach_gateway_session('00000000-0000-0000-0000-00000000000a', (b->>'payment_id')::uuid, 'order_RZP000000001',
+                                        now() + interval '30 minutes', 'order_RZP000000001');
+  perform tst.eq((select provider_ref from public.payments where id = (b->>'payment_id')::uuid), 'order_RZP000000001',
+                 'the Razorpay order id is kept for webhooks');
+  c := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('rz-test-key-0000000000001'), 'rz-test-key-0000000000001');
+  perform tst.eq(c->>'payment_id', b->>'payment_id', 'a live Razorpay attempt is reused');
+  perform tst.eq(c->>'checkout_session', 'order_RZP000000001', 'reused attempt returns its Razorpay order');
+end $$;
+select tst.expect_error($q$update public.payments set status = 'captured', verified_at = now(), verification_source = 'manual'
+  where provider = 'razorpay' and status = 'created'$q$, '23514', 'a Razorpay payment cannot be captured by hand');
+do $$
+declare r jsonb; p public.payments;
+begin
+  p := tst.rz_pay('rz-test-key-0000000000001');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'paid', p.amount_minor, 'INR',
+                                   'pay_RZP000000001', 'card', 'provider_fetch', null, '{}');
+  perform tst.eq(r->>'result', 'captured', 'verified Razorpay payment is captured');
+  perform tst.eq((select payment_status::text from public.orders where id = p.order_id), 'paid', 'order paid through Razorpay');
+  perform tst.eq((select count(*) from public.audit_logs where action = 'order.payment_captured' and after_data->>'provider' = 'razorpay'), 1,
+                 'capture audited with the provider');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', p.provider_order_id, 'paid', p.amount_minor, 'INR',
+                                   'pay_RZP000000001', 'card', 'webhook', null, '{}');
+  perform tst.eq(r->>'result', 'already', 'a repeated Razorpay webhook is a no-op');
+  -- wrong amount on another order
+  p := null;
+  r := public.start_gateway_payment('00000000-0000-0000-0000-00000000000a', tst.cf_order('rz-test-key-0000000000002'), 'rz-test-key-0000000000002');
+  r := public.apply_gateway_result('00000000-0000-0000-0000-00000000000a', r->>'provider_order_id', 'paid', 100, 'INR',
+                                   'pay_RZP000000002', 'upi', 'provider_fetch', null, '{}');
+  perform tst.eq(r->>'result', 'mismatch', 'Razorpay amount mismatch detected');
+  perform tst.eq((select payment_status::text from public.orders where id = tst.cf_order('rz-test-key-0000000000002')), 'unpaid',
+                 'a mismatched Razorpay amount does not pay the order');
+end $$;
+commit;
+
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001"}', true);
+do $$
+declare r jsonb;
+begin
+  r := public.request_gateway_refund((tst.rz_pay('rz-test-key-0000000000001')).id, 100, 'Wrong item', 'refund-key-rz0000000001');
+  perform tst.eq(r->>'provider', 'razorpay', 'refund names its gateway');
+  perform tst.eq(r->>'provider_payment_id', 'pay_RZP000000001', 'refund carries the Razorpay payment id');
+end $$;
+commit;
+begin;
+set local role service_role;
+select public.clear_razorpay_credentials('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000001');
+select public.clear_cashfree_credentials('00000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-000000000001');
+do $$ begin
+  perform tst.eq((select razorpay_enabled from public.payment_settings where tenant_id = '00000000-0000-0000-0000-00000000000a'), false,
+                 'removing Razorpay keys switches it off');
 end $$;
 commit;
 

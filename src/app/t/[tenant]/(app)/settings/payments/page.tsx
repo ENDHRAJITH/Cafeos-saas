@@ -8,16 +8,20 @@ import { CheckboxField, FormShell, SelectField, TextField } from "@/components/f
 import { requireStaff } from "@/lib/auth/tenant";
 import { qrSvg } from "@/lib/qr";
 import { buildUpiUri, isValidVpa } from "@/domain/payments/upi";
-import { removeCashfreeKeys, saveCashfreeKeys, savePaymentSettings, setCashfreeEnabled } from "./actions";
+import {
+  removeCashfreeKeys, removeRazorpayKeys, saveCashfreeKeys, savePaymentSettings, saveRazorpayKeys, setCashfreeEnabled, setRazorpayEnabled,
+} from "./actions";
 import { dataPlaneAdmin } from "@/lib/tenancy/resolve";
 import { canStoreSecrets, secretHint } from "@/lib/integrations/secrets";
 import { CASHFREE_SECRET_NAME } from "@/domain/payments/cashfree";
-import { loadCashfreeSettings } from "@/lib/payments/gateway";
+import { loadCashfreeSettings, loadRazorpaySettings } from "@/lib/payments/gateway";
+import { RAZORPAY_SECRET_NAME, RAZORPAY_WEBHOOK_SECRET_NAME } from "@/domain/payments/razorpay";
+import { env } from "@/lib/env";
 
 export default function PaymentSettingsPage({ params }: PageProps<"/t/[tenant]/settings/payments">) {
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title="Payments" description="Take QR orders paid online through your own Cashfree account, or straight to your UPI ID." />
+      <PageHeader title="Payments" description="Take QR orders paid online through your own Razorpay or Cashfree account, or straight to your UPI ID." />
       <Suspense fallback={<PageSkeleton />}><Payments params={params} /></Suspense>
     </div>
   );
@@ -41,8 +45,69 @@ async function Payments({ params }: { params: PageProps<"/t/[tenant]/settings/pa
   const ready = Boolean(cf.appId && cf.verifiedAt && hint);
   const storable = canStoreSecrets();
 
+  const rz = await loadRazorpaySettings(ctx.db, ctx.tenant.id);
+  const admin = ctx.tenant.dataPlane && rz.keyId ? await dataPlaneAdmin(ctx.tenant.dataPlane) : null;
+  const [rzHint, rzHookHint] = admin
+    ? await Promise.all([secretHint(admin, ctx.tenant.id, RAZORPAY_SECRET_NAME), secretHint(admin, ctx.tenant.id, RAZORPAY_WEBHOOK_SECRET_NAME)])
+    : [null, null];
+  const rzReady = Boolean(rz.keyId && rz.verifiedAt && rzHint);
+  const rzLive = rz.keyId?.startsWith("rzp_live_") ?? false;
+  const webhookUrl = `${env().APP_URL.replace(/\/$/, "")}/api/payments/razorpay/${slug}`;
+
   return (
     <div className="space-y-4">
+      {!storable && (
+        <Alert tone="warning">This deployment can&apos;t store payment keys yet (SECRETS_ENCRYPTION_KEY is not set). Ask your administrator.</Alert>
+      )}
+      <p className="text-sm text-ink-700">
+        Use <b>one</b> online gateway: Razorpay or Cashfree. Turning one on turns the other off. Direct UPI can stay on alongside either.
+      </p>
+
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center gap-2">
+          <CardTitle>Online payments · Razorpay</CardTitle>
+          {rz.enabled ? <Badge tone="success">On</Badge> : rzReady ? <Badge>Off</Badge> : <Badge tone="warning">Not set up</Badge>}
+          {rzReady && <Badge tone={rzLive ? "info" : "warning"}>{rzLive ? "Live" : "Test mode"}</Badge>}
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-ink-700">
+            Customers pay by UPI, card, netbanking or wallet in Razorpay&apos;s secure window. The money goes straight to
+            <b> your own Razorpay account</b>; CafeOS never holds it. An order is marked paid only after CafeOS confirms the payment with Razorpay.
+          </p>
+          <FormShell action={saveRazorpayKeys.bind(null, slug)} submitLabel="Save and test keys" pendingLabel="Checking with Razorpay…"
+            disabled={!storable} className="grid gap-4 sm:grid-cols-2">
+            <TextField name="keyId" label="Key ID" defaultValue={rz.keyId} autoComplete="off" maxLength={60} placeholder="rzp_test_…"
+              hint="rzp_test_… is Test mode (no real money), rzp_live_… is Live." />
+            <TextField name="secret" label="Key Secret" type="password" autoComplete="new-password" maxLength={64}
+              placeholder={rzHint ? `Saved ••••${rzHint} (leave blank to keep)` : ""}
+              hint="Stored encrypted. Nobody, including CafeOS staff, can read it back." />
+            <TextField name="webhookSecret" label="Webhook secret (optional)" type="password" autoComplete="new-password" maxLength={100}
+              placeholder={rzHookHint ? `Saved ••••${rzHookHint} (leave blank to keep)` : ""} className="sm:col-span-2"
+              hint="Recommended: payments are confirmed instantly. Without it CafeOS still checks with Razorpay when the customer returns and every few minutes." />
+          </FormShell>
+          {rzReady && (
+            <div className="flex flex-wrap items-start gap-3 border-t border-ink-100 pt-4">
+              <FormShell action={setRazorpayEnabled.bind(null, slug, !rz.enabled)} inline
+                submitLabel={rz.enabled ? "Turn off Razorpay" : "Turn on Razorpay"}>{null}</FormShell>
+              <FormShell action={removeRazorpayKeys.bind(null, slug)} inline submitLabel="Remove keys" pendingLabel="Removing…">{null}</FormShell>
+            </div>
+          )}
+          <details className="text-sm text-ink-700">
+            <summary className="cursor-pointer font-medium text-brand-700">Where do I find my keys?</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              <li>Sign in to the Razorpay Dashboard. Switch <b>Test mode</b> on or off at the top.</li>
+              <li>Go to <b>Account &amp; Settings → API Keys</b> and generate a key. Copy the Key ID and Key Secret (the secret is shown once).</li>
+              <li>Live keys work only after Razorpay has activated your account (KYC).</li>
+              <li>
+                Webhook (recommended): <b>Account &amp; Settings → Webhooks → Add new webhook</b>. URL:{" "}
+                <code className="break-all rounded bg-ink-50 px-1">{webhookUrl}</code>. Make up a secret, tick <b>payment.captured</b>,{" "}
+                <b>payment.failed</b>, <b>order.paid</b>, <b>refund.processed</b> and <b>refund.failed</b>, then paste the same secret above.
+              </li>
+            </ol>
+          </details>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader className="flex-row flex-wrap items-center gap-2">
           <CardTitle>Online payments · Cashfree</CardTitle>
@@ -54,9 +119,6 @@ async function Payments({ params }: { params: PageProps<"/t/[tenant]/settings/pa
             Customers pay by UPI, card, netbanking or wallet on Cashfree&apos;s secure page. The money goes straight to
             <b> your own Cashfree account</b>; CafeOS never holds it. An order is marked paid only after CafeOS confirms the payment with Cashfree.
           </p>
-          {!storable && (
-            <Alert tone="warning">This deployment can&apos;t store payment keys yet (SECRETS_ENCRYPTION_KEY is not set). Ask your administrator.</Alert>
-          )}
           <FormShell action={saveCashfreeKeys.bind(null, slug)} submitLabel="Save and test keys" pendingLabel="Checking with Cashfree…"
             disabled={!storable} className="grid gap-4 sm:grid-cols-2">
             <SelectField name="environment" label="Mode" defaultValue={cf.environment}
@@ -70,7 +132,7 @@ async function Payments({ params }: { params: PageProps<"/t/[tenant]/settings/pa
           {ready && (
             <div className="flex flex-wrap items-start gap-3 border-t border-ink-100 pt-4">
               <FormShell action={setCashfreeEnabled.bind(null, slug, !cf.enabled)} inline
-                submitLabel={cf.enabled ? "Turn off online payments" : "Turn on online payments"}>{null}</FormShell>
+                submitLabel={cf.enabled ? "Turn off Cashfree" : "Turn on Cashfree"}>{null}</FormShell>
               <FormShell action={removeCashfreeKeys.bind(null, slug)} inline submitLabel="Remove keys" pendingLabel="Removing…">{null}</FormShell>
             </div>
           )}

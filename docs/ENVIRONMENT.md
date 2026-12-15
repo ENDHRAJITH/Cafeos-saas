@@ -17,6 +17,7 @@ See `.env.example`.
 | `ASSISTANT_MODEL` | no (`claude-opus-5-5`) | Claude model id for the assistant |
 | `ASSISTANT_API_BASE`, `ASSISTANT_ALLOW_TEST_API` | no | **Testing only**: point the assistant at a local stub. Ignored in production unless `ASSISTANT_ALLOW_TEST_API=true`; never set them in production |
 | `CASHFREE_SANDBOX_API_URL` | no | **Testing only**: sends *sandbox* Cashfree API calls to a local stand-in. Production-mode calls always go to api.cashfree.com. Never set it in production |
+| `RAZORPAY_TEST_API_URL` | no | **Testing only**: sends Razorpay calls made with `rzp_test_` keys to a local stand-in. Live keys always go to api.razorpay.com. Never set it in production |
 | `CRON_SECRET` | yes | ≥ 24 chars. Vercel Cron sends it automatically if set in the project |
 | `WHATSAPP_GATEWAY_ALLOW_INSECURE` | no | `true` lets a production build call an `http://` or local/IP gateway URL. **Local testing only**; never set it in production (it removes the SSRF guard) |
 | `CLOUDINARY_URL` | no | `cloudinary://<api key>:<api secret>@<cloud name>` from the Cloudinary dashboard. Server only. When set, menu photos go to Cloudinary; when empty they go to Supabase Storage |
